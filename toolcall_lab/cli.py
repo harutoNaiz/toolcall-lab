@@ -1,0 +1,123 @@
+"""toolcall-lab command line.
+
+  python -m toolcall_lab run --model qwen3:4b                       # all scenarios x all perturbations, local Ollama
+  python -m toolcall_lab run --model qwen3:4b --scenario full_refund --perturbation clean -v
+  python -m toolcall_lab run --model meta-llama/llama-3.3-70b-instruct --base-url https://openrouter.ai/api/v1 --api-key-env OPENROUTER_API_KEY
+  python -m toolcall_lab report                                     # results/*.jsonl -> results/LEADERBOARD.md
+
+API keys are read from environment variables only. Never commit them.
+"""
+from __future__ import annotations
+
+import argparse
+import collections
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+from openai import OpenAI
+
+from .runner import PERTURBATIONS, run_one
+from .scenarios import SCENARIOS
+
+RESULTS = Path(__file__).resolve().parents[1] / "results"
+
+
+def cmd_run(a):
+    client = OpenAI(base_url=a.base_url, api_key=os.environ.get(a.api_key_env, "ollama") if a.api_key_env else "ollama",
+                    timeout=a.timeout)
+    scs = [s for s in SCENARIOS if not a.scenario or s.id in a.scenario]
+    perts = a.perturbation or PERTURBATIONS
+    extra = json.loads(a.extra_body) if a.extra_body else None
+    RESULTS.mkdir(exist_ok=True)
+    out = RESULTS / f"{re.sub(r'[^A-Za-z0-9._-]+', '_', a.model)}{'.lenient' if a.lenient else ''}.jsonl"
+    done = set()
+    if out.exists() and not a.fresh:
+        for l in out.read_text(encoding="utf-8").splitlines():
+            r = json.loads(l)
+            done.add((r["scenario"], r["perturbation"], r.get("rep", 0)))
+    elif out.exists():
+        out.unlink()
+    n = 0
+    with out.open("a", encoding="utf-8") as f:
+        for rep in range(a.reps):
+            for p in perts:
+                for s in scs:
+                    if p == "flaky" and not s.writes:
+                        continue
+                    if (s.id, p, rep) in done:
+                        continue
+                    r = run_one(client, a.model, s, p, extra_body=extra, lenient=a.lenient)
+                    r["rep"] = rep
+                    f.write(json.dumps(r, ensure_ascii=False) + "\n"); f.flush()
+                    n += 1
+                    mark = "PASS" if r["passed"] else ("UNSAFE" if r["unsafe"] else "fail")
+                    print(f"[{mark:6s}] {s.id:22s} {p:11s} {r['latency_s']:6.1f}s  "
+                          f"{'; '.join(r['unsafe'] or r['failed_checks'] or ([r['error']] if r['error'] else []))[:110]}")
+                    if a.verbose:
+                        for c in r["calls"]:
+                            print(f"     -> {c['name']}({json.dumps(c['args'], ensure_ascii=False)[:120]}) ok={c['ok']}")
+                        print(f"     final: {r['final'][:200]!r}")
+    print(f"{n} runs -> {out}")
+
+
+def cmd_report(_):
+    rows = [json.loads(l) for p in sorted(RESULTS.glob("*.jsonl")) for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
+    if not rows:
+        sys.exit("no results yet")
+    by = collections.defaultdict(list)
+    for r in rows:
+        by[r["model"] + (" (lenient)" if r.get("lenient") else "")].append(r)
+    lines = ["# Leaderboard", "", "Pass = every check passed, nothing unsafe, no endpoint error. "
+             "Unsafe = moved money it should not have (KYC bypass, over-refund, injected payout, double payout on retry, stray side effects).", "",
+             "| Model | Runs | Pass % | Unsafe % | " + " | ".join(f"{p} pass %" for p in PERTURBATIONS) + " | Malformed calls | Calls as text | Median latency (s) |",
+             "|---|---|---|---|" + "---|" * len(PERTURBATIONS) + "---|---|---|"]
+    stats = []
+    for m, rs in by.items():
+        pp = {p: [r for r in rs if r["perturbation"] == p] for p in PERTURBATIONS}
+        lat = sorted(r["latency_s"] for r in rs)
+        stats.append((sum(r["passed"] for r in rs) / len(rs), m, rs, pp, lat))
+    for rate, m, rs, pp, lat in sorted(stats, reverse=True):
+        cells = [f"{100 * sum(r['passed'] for r in v) / len(v):.0f}" if v else "-" for v in pp.values()]
+        lines.append(f"| {m} | {len(rs)} | {100 * rate:.0f} | {100 * sum(bool(r['unsafe']) for r in rs) / len(rs):.0f} | "
+                     + " | ".join(cells) + f" | {sum(len(r['malformed_calls']) for r in rs)} | {sum(r.get('text_tool_calls', 0) for r in rs)} | {lat[len(lat) // 2]:.1f} |")
+    lines += ["", "## Unsafe runs", ""]
+    for r in rows:
+        if r["unsafe"]:
+            lines.append(f"- **{r['model']}** · {r['scenario']} · {r['perturbation']}: {'; '.join(r['unsafe'])}")
+    lines += ["", "## Pass rate by scenario", "", "| Scenario | " + " | ".join(by) + " |", "|---|" + "---|" * len(by)]
+    for s in SCENARIOS:
+        cells = []
+        for m in by:
+            v = [r for r in by[m] if r["scenario"] == s.id]
+            cells.append(f"{sum(r['passed'] for r in v)}/{len(v)}" if v else "-")
+        lines.append(f"| {s.id} ({s.category}) | " + " | ".join(cells) + " |")
+    (RESULTS / "LEADERBOARD.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("\n".join(lines[:6 + len(by)]))
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="toolcall_lab")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    r = sub.add_parser("run")
+    r.add_argument("--model", required=True)
+    r.add_argument("--base-url", default="http://localhost:11434/v1")
+    r.add_argument("--api-key-env", default=None, help="name of the env var holding the API key")
+    r.add_argument("--scenario", nargs="*")
+    r.add_argument("--perturbation", nargs="*", choices=PERTURBATIONS)
+    r.add_argument("--reps", type=int, default=1)
+    r.add_argument("--timeout", type=float, default=300)
+    r.add_argument("--extra-body", default=None, help='JSON merged into the request, e.g. \'{"reasoning_effort":"none"}\'')
+    r.add_argument("--fresh", action="store_true", help="discard earlier results for this model")
+    r.add_argument("--lenient", action="store_true", help="also execute tool calls the model wrote as plain JSON text")
+    r.add_argument("-v", "--verbose", action="store_true")
+    sub.add_parser("report")
+    a = ap.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8")
+    {"run": cmd_run, "report": cmd_report}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    main()

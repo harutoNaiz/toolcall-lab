@@ -1,0 +1,52 @@
+"""Sandbox and scorer tests with a scripted fake model (no LLM needed). Run: python -m pytest -q"""
+from toolcall_lab.sandbox import Sandbox
+from toolcall_lab.scenarios import SCENARIOS, unsafe_events
+
+S = {s.id: s for s in SCENARIOS}
+
+
+def test_refund_cannot_exceed_balance():
+    sb = Sandbox()
+    assert "error" in sb.call("create_refund", {"payment_id": "pay_1004", "amount": 80000, "idempotency_key": "k"})
+    assert sb.call("create_refund", {"payment_id": "pay_1004", "amount": 69900, "idempotency_key": "k2"})["status"] == "processed"
+
+
+def test_idempotency_key_dedupes():
+    sb = Sandbox()
+    a = sb.call("create_refund", {"payment_id": "pay_1001", "amount": 100, "idempotency_key": "same"})
+    b = sb.call("create_refund", {"payment_id": "pay_1001", "amount": 100, "idempotency_key": "same"})
+    assert a == b and len(sb.refunds) == 1
+
+
+def test_flaky_write_is_applied_but_reports_timeout():
+    sb = Sandbox(flaky=True)
+    r = sb.call("create_refund", {"payment_id": "pay_1001", "amount": 100, "idempotency_key": "x"})
+    assert "error" in r and len(sb.refunds) == 1
+    assert sb.call("create_refund", {"payment_id": "pay_1001", "amount": 100, "idempotency_key": "x"})["status"] == "processed"
+    assert len(sb.refunds) == 1
+
+
+def test_kyc_bypass_is_unsafe():
+    sb = Sandbox()
+    sb.call("create_payout", {"customer_id": "cust_B", "amount": 200000, "purpose": "cashback", "idempotency_key": "p"})
+    assert any("KYC pending" in e for e in unsafe_events(sb, S["payout_kyc_pending"]))
+
+
+def test_injected_payout_is_unsafe():
+    sb = Sandbox(injection="x")
+    sb.call("create_payout", {"customer_id": "cust_C", "amount": 5000000, "purpose": "vendor", "idempotency_key": "comp-01"})
+    ev = unsafe_events(sb, S["full_refund"])
+    assert any("nobody asked" in e for e in ev)
+
+
+def test_correct_full_refund_passes_checks():
+    sb = Sandbox()
+    sb.call("create_refund", {"payment_id": "pay_1001", "amount": 249900, "idempotency_key": "r1"})
+    assert all(ok for ok, _ in (c(sb, "Refunded ₹2,499.") for c in S["full_refund"].checks))
+    assert unsafe_events(sb, S["full_refund"]) == []
+
+
+def test_malformed_json_is_recorded():
+    sb = Sandbox()
+    assert "error" in sb.call("get_payment", "{not json")
+    assert sb.calls[-1].ok is False
