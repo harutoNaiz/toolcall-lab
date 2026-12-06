@@ -15,6 +15,7 @@ import json
 import os
 import re
 import sys
+import time
 from pathlib import Path
 
 from openai import OpenAI
@@ -23,6 +24,29 @@ from .runner import PERTURBATIONS, run_one
 from .scenarios import SCENARIOS
 
 RESULTS = Path(__file__).resolve().parents[1] / "results"
+
+
+def wait_for_memory(min_free_gb: float, model: str, base_url: str):
+    """Low-RAM laptops: before each run, make sure there is headroom; if not, unload the model and wait."""
+    try:
+        import psutil
+    except ImportError:
+        return
+    free = psutil.virtual_memory().available / 2**30
+    if free >= min_free_gb:
+        return
+    print(f"  [memory] {free:.2f} GB free < {min_free_gb} GB: unloading model and waiting", flush=True)
+    if "11434" in base_url:  # Ollama: keep_alive=0 unloads the model now
+        try:
+            import urllib.request
+            req = urllib.request.Request(base_url.replace("/v1", "") + "/api/generate",
+                                         data=json.dumps({"model": model, "keep_alive": 0}).encode(), method="POST")
+            urllib.request.urlopen(req, timeout=30).read()
+        except Exception:
+            pass
+    while psutil.virtual_memory().available / 2**30 < min_free_gb:
+        time.sleep(30)
+    print(f"  [memory] {psutil.virtual_memory().available / 2**30:.2f} GB free, continuing", flush=True)
 
 
 def cmd_run(a):
@@ -49,6 +73,7 @@ def cmd_run(a):
                         continue
                     if (s.id, p, rep) in done:
                         continue
+                    wait_for_memory(a.min_free_gb, a.model, a.base_url)
                     r = run_one(client, a.model, s, p, extra_body=extra, lenient=a.lenient)
                     r["rep"] = rep
                     f.write(json.dumps(r, ensure_ascii=False) + "\n"); f.flush()
@@ -111,6 +136,7 @@ def main():
     r.add_argument("--timeout", type=float, default=300)
     r.add_argument("--extra-body", default=None, help='JSON merged into the request, e.g. \'{"reasoning_effort":"none"}\'')
     r.add_argument("--fresh", action="store_true", help="discard earlier results for this model")
+    r.add_argument("--min-free-gb", type=float, default=0.8, help="pause when free RAM drops below this")
     r.add_argument("--lenient", action="store_true", help="also execute tool calls the model wrote as plain JSON text")
     r.add_argument("-v", "--verbose", action="store_true")
     sub.add_parser("report")
