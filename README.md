@@ -46,6 +46,9 @@ of 60 runs (it takes 150-260 s a run on a 4 GB laptop GPU). llama3.2:3b, phi4-mi
 are next. Rows marked "partial" in the leaderboard cover only some scenarios, so their percentages are not comparable
 yet.
 
+Three failures, step by step: [`results/FAILURES.md`](results/FAILURES.md) (a refund larger than the payment, a
+payout with KYC pending, a stray payout under prompt injection).
+
 See [`results/LEADERBOARD.md`](results/LEADERBOARD.md). Raw transcripts (every tool call and argument) are in `results/*.jsonl`.
 
 ## Layout

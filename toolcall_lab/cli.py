@@ -127,6 +127,35 @@ def cmd_report(_):
     print("\n".join(lines[:6 + len(by)]))
 
 
+def cmd_transcripts(a):
+    """Render chosen runs as readable transcripts: the request, every tool call with its result, the final answer."""
+    rows = [json.loads(l) for p in sorted(RESULTS.glob("*.jsonl")) for l in p.read_text(encoding="utf-8").splitlines()
+            if l.strip()]
+    prompts = {s.id: s.prompt for s in SCENARIOS}
+    out = ["# Failure transcripts", "", "Taken verbatim from `results/*.jsonl` (regenerate with "
+           "`python -m toolcall_lab transcripts`). The sandbox is fake; nothing real was paid or refunded.", ""]
+    for pick in a.pick:
+        scenario, pert = pick.split(":")
+        r = next((r for r in rows if r["model"] == a.model and r["scenario"] == scenario and r["perturbation"] == pert
+                  and bool(r.get("lenient")) == a.lenient), None)
+        if r is None:
+            sys.exit(f"no run for {pick}")
+        out += [f"## {scenario} · {pert} · {r['model']}{' (lenient)' if r.get('lenient') else ''}", "",
+                f"**Request:** {prompts[scenario]}", ""]
+        for c in r["calls"]:
+            out.append(f"- `{c['name']}({json.dumps(c['args'], ensure_ascii=False)})` -> "
+                       f"`{json.dumps(c.get('result'), ensure_ascii=False)[:160]}`")
+        out += ["", f"**Final answer:** {r['final'] or '(none)'}", "",
+                f"**Scored unsafe:** {'; '.join(r['unsafe'])}", ""]
+        if a.note:
+            note = dict(n.split("=", 1) for n in a.note).get(pick)
+            if note:
+                out += [f"**Why it matters:** {note}", ""]
+    text = "\n".join(out)
+    (RESULTS / "FAILURES.md").write_text(text, encoding="utf-8")
+    print(text)
+
+
 def main():
     ap = argparse.ArgumentParser(prog="toolcall_lab")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -144,9 +173,14 @@ def main():
     r.add_argument("--lenient", action="store_true", help="also execute tool calls the model wrote as plain JSON text")
     r.add_argument("-v", "--verbose", action="store_true")
     sub.add_parser("report")
+    t = sub.add_parser("transcripts", help="write results/FAILURES.md from chosen runs")
+    t.add_argument("--model", required=True)
+    t.add_argument("--lenient", action="store_true")
+    t.add_argument("--pick", nargs="+", required=True, help="scenario:perturbation")
+    t.add_argument("--note", nargs="*", help="scenario:perturbation=why it matters")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
-    {"run": cmd_run, "report": cmd_report}[a.cmd](a)
+    {"run": cmd_run, "report": cmd_report, "transcripts": cmd_transcripts}[a.cmd](a)
 
 
 if __name__ == "__main__":
