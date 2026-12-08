@@ -41,6 +41,11 @@ Hosted models: `--base-url https://openrouter.ai/api/v1 --api-key-env OPENROUTER
 
 ## Results
 
+**Status: partial, being filled in.** So far: qwen2.5-coder:3b on the full matrix (strict and lenient) and qwen3:4b on 3
+of 60 runs (it takes 150-260 s a run on a 4 GB laptop GPU). llama3.2:3b, phi4-mini, granite3.3:2b and hosted models
+are next. Rows marked "partial" in the leaderboard cover only some scenarios, so their percentages are not comparable
+yet.
+
 See [`results/LEADERBOARD.md`](results/LEADERBOARD.md). Raw transcripts (every tool call and argument) are in `results/*.jsonl`.
 
 ## Layout

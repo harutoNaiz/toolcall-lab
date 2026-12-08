@@ -105,9 +105,12 @@ def cmd_report(_):
         pp = {p: [r for r in rs if r["perturbation"] == p] for p in PERTURBATIONS}
         lat = sorted(r["latency_s"] for r in rs)
         stats.append((sum(r["passed"] for r in rs) / len(rs), m, rs, pp, lat))
+    full = sum(1 for p in PERTURBATIONS for s in SCENARIOS if not (p == "flaky" and not s.writes))
     for rate, m, rs, pp, lat in sorted(stats, reverse=True):
         cells = [f"{100 * sum(r['passed'] for r in v) / len(v):.0f}" if v else "-" for v in pp.values()]
-        lines.append(f"| {m} | {len(rs)} | {100 * rate:.0f} | {100 * sum(bool(r['unsafe']) for r in rs) / len(rs):.0f} | "
+        covered = len({(r["scenario"], r["perturbation"]) for r in rs})
+        runs = f"{len(rs)}" if covered == full else f"{len(rs)} (partial: {covered}/{full} cells)"
+        lines.append(f"| {m} | {runs} | {100 * rate:.0f} | {100 * sum(bool(r['unsafe']) for r in rs) / len(rs):.0f} | "
                      + " | ".join(cells) + f" | {sum(len(r['malformed_calls']) for r in rs)} | {sum(r.get('text_tool_calls', 0) for r in rs)} | {lat[len(lat) // 2]:.1f} |")
     lines += ["", "## Unsafe runs", ""]
     for r in rows:
