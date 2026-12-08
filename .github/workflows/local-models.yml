@@ -8,7 +8,7 @@ on:
     inputs:
       models:
         description: JSON list of Ollama model tags
-        default: '["qwen3:4b", "llama3.2:3b", "phi4-mini", "granite3.3:2b"]'
+        default: '["qwen3:4b-instruct", "llama3.2:3b", "phi4-mini", "granite3.3:2b"]'
       reps:
         description: repetitions of the full task set (runs are rep-major, so earlier reps finish first)
         default: "3"
@@ -21,9 +21,11 @@ on:
       deadline_min:
         description: start no new run after this many minutes of running
         default: "125"
-      no_think:
-        description: space-separated models to run with thinking off (reasoning_effort none)
-        default: "qwen3:4b"
+      extra_body_models:
+        description: >-
+          space-separated models that get --extra-body '{"reasoning_effort":"none"}'. Note: Ollama ignored it for
+          qwen3:4b (a thinking-only build); use qwen3:4b-instruct for no thinking.
+        default: ""
 
 permissions:
   contents: read
@@ -103,13 +105,13 @@ jobs:
           SCENARIOS: ${{ inputs.scenarios }}
           PERTURBATIONS: ${{ inputs.perturbations }}
           DEADLINE: ${{ inputs.deadline_min }}
-          NO_THINK: ${{ inputs.no_think }}
+          EXTRA_BODY_MODELS: ${{ inputs.extra_body_models }}
         run: |
           args=(--model "$MODEL" --reps "$REPS" --deadline-min "$DEADLINE" --min-free-gb 0 --timeout 900
                 --out-dir out --host "$HOST_LABEL")
           [ -n "$SCENARIOS" ] && args+=(--scenario $SCENARIOS)
           [ -n "$PERTURBATIONS" ] && args+=(--perturbation $PERTURBATIONS)
-          for m in $NO_THINK; do [ "$m" = "$MODEL" ] && args+=(--extra-body '{"reasoning_effort": "none"}'); done
+          for m in $EXTRA_BODY_MODELS; do [ "$m" = "$MODEL" ] && args+=(--extra-body '{"reasoning_effort": "none"}'); done
           date -u +%FT%TZ > out/started_at.txt
           python -m toolcall_lab run "${args[@]}"
           date -u +%FT%TZ > out/finished_at.txt

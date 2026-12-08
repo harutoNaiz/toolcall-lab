@@ -103,8 +103,9 @@ LAPTOP = "laptop GPU, 4 GB"
 
 
 def load_rows():
-    return [json.loads(l) for p in sorted(RESULTS.rglob("*.jsonl")) for l in p.read_text(encoding="utf-8").splitlines()
-            if l.strip()]
+    """Every results/**/*.jsonl except smoke tests of the CI wiring (results/ci/smoke_*)."""
+    return [json.loads(l) for p in sorted(RESULTS.rglob("*.jsonl")) if not p.parent.name.startswith("smoke_")
+            for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
 
 
 def pct(xs, q):
@@ -116,8 +117,7 @@ def cmd_report(_):
     rows = load_rows()
     if not rows:
         sys.exit("no results yet")
-    label = lambda r: (r["model"] + (" (no thinking)" if r.get("extra_body") else "")
-                       + (" (lenient)" if r.get("lenient") else "") + f" · {r.get('host', LAPTOP)}")
+    label = lambda r: r["model"] + (" (lenient)" if r.get("lenient") else "") + f" · {r.get('host', LAPTOP)}"
     by = collections.defaultdict(list)
     for r in rows:
         by[label(r)].append(r)
