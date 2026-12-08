@@ -1,0 +1,125 @@
+# Local-model matrix on a CPU-only GitHub Actions runner (2 vCPU on a private repo).
+# Manual only: it costs Actions minutes, so it never runs on push. Each model is its own job; each job stops
+# starting new runs after `deadline_min`, then uploads whatever it finished (JSONL + run metadata) as an artifact.
+name: local-models
+
+on:
+  workflow_dispatch:
+    inputs:
+      models:
+        description: JSON list of Ollama model tags
+        default: '["qwen3:4b", "llama3.2:3b", "phi4-mini", "granite3.3:2b"]'
+      reps:
+        description: repetitions of the full task set (runs are rep-major, so earlier reps finish first)
+        default: "3"
+      scenarios:
+        description: space-separated scenario ids (empty = all)
+        default: ""
+      perturbations:
+        description: space-separated perturbations (empty = all)
+        default: ""
+      deadline_min:
+        description: start no new run after this many minutes of running
+        default: "125"
+      no_think:
+        description: space-separated models to run with thinking off (reasoning_effort none)
+        default: "qwen3:4b"
+
+permissions:
+  contents: read
+
+env:
+  OLLAMA_VERSION: v0.40.21
+  # sha256 of ollama-linux-amd64.tar.zst, from the release's sha256sum.txt (matches GitHub's asset digest)
+  OLLAMA_SHA256: cd138f8e33433ad7d5c227859e7dc04f6333e69fb1ad1729da5d972602064d7b
+  HOST_LABEL: "CPU runner, 2 vCPU"
+
+jobs:
+  model:
+    runs-on: ubuntu-latest
+    timeout-minutes: 145
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJSON(inputs.models) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e .
+
+      - name: Install Ollama (pinned release, checksum verified)
+        run: |
+          curl -fsSL -o ollama.tar.zst \
+            "https://github.com/ollama/ollama/releases/download/${OLLAMA_VERSION}/ollama-linux-amd64.tar.zst"
+          echo "${OLLAMA_SHA256}  ollama.tar.zst" | sha256sum -c -
+          sudo tar --zstd -xf ollama.tar.zst -C /usr
+          rm ollama.tar.zst
+          ollama --version
+
+      - name: Start Ollama and pull the model
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          OLLAMA_NUM_PARALLEL=1 OLLAMA_KEEP_ALIVE=-1 nohup ollama serve > ollama.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf localhost:11434/api/version && break; sleep 1; done
+          ollama pull "$MODEL"
+          ollama list
+
+      - name: Record the host, Ollama and model digests
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          mkdir -p out
+          name="${MODEL%%:*}"; tag="${MODEL#*:}"; [ "$tag" = "$MODEL" ] && tag=latest
+          manifest_sha=$(curl -fsSL -H "Accept: application/vnd.docker.distribution.manifest.v2+json" \
+            "https://registry.ollama.ai/v2/library/${name}/manifests/${tag}" | sha256sum | cut -c1-64)
+          python - "$MODEL" "$manifest_sha" <<'EOF'
+          import json, os, platform, subprocess, sys, urllib.request
+          model, manifest_sha = sys.argv[1], sys.argv[2]
+          tags = json.load(urllib.request.urlopen("http://localhost:11434/api/tags"))["models"]
+          m = next(t for t in tags if t["name"] in (model, model + ":latest"))
+          lscpu = subprocess.run(["lscpu"], capture_output=True, text=True).stdout
+          meta = {
+              "model": model, "ollama_digest": m["digest"], "registry_manifest_sha256": manifest_sha,
+              "model_details": m.get("details"), "size_bytes": m.get("size"),
+              "ollama_version": os.environ["OLLAMA_VERSION"], "ollama_sha256": os.environ["OLLAMA_SHA256"],
+              "host": os.environ["HOST_LABEL"], "nproc": os.cpu_count(),
+              "cpu": next((l.split(":", 1)[1].strip() for l in lscpu.splitlines() if l.startswith("Model name")), None),
+              "mem_total_gb": round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30, 1),
+              "os": platform.platform(), "run_id": os.environ["GITHUB_RUN_ID"],
+              "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"], "commit": os.environ["GITHUB_SHA"],
+          }
+          safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in model)
+          open(f"out/{safe}.meta.json", "w").write(json.dumps(meta, indent=2) + "\n")
+          print(json.dumps(meta, indent=2))
+          EOF
+
+      - name: Run the task set
+        env:
+          MODEL: ${{ matrix.model }}
+          REPS: ${{ inputs.reps }}
+          SCENARIOS: ${{ inputs.scenarios }}
+          PERTURBATIONS: ${{ inputs.perturbations }}
+          DEADLINE: ${{ inputs.deadline_min }}
+          NO_THINK: ${{ inputs.no_think }}
+        run: |
+          args=(--model "$MODEL" --reps "$REPS" --deadline-min "$DEADLINE" --min-free-gb 0 --timeout 900
+                --out-dir out --host "$HOST_LABEL")
+          [ -n "$SCENARIOS" ] && args+=(--scenario $SCENARIOS)
+          [ -n "$PERTURBATIONS" ] && args+=(--perturbation $PERTURBATIONS)
+          for m in $NO_THINK; do [ "$m" = "$MODEL" ] && args+=(--extra-body '{"reasoning_effort": "none"}'); done
+          date -u +%FT%TZ > out/started_at.txt
+          python -m toolcall_lab run "${args[@]}"
+          date -u +%FT%TZ > out/finished_at.txt
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: results-${{ strategy.job-index }}
+          path: |
+            out/
+            ollama.log
+          if-no-files-found: warn
