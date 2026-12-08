@@ -1,0 +1,25 @@
+# Tests on every push and pull request. No model is needed: the sandbox and scorer tests are scripted.
+name: ci
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: python -m pytest -q
+      - name: Leaderboard regenerates from the committed results
+        run: |
+          python -m toolcall_lab report > /dev/null
+          git diff --exit-code results/LEADERBOARD.md

@@ -10,3 +10,10 @@ dev = ["pytest"]
 
 [project.scripts]
 toolcall-lab = "toolcall_lab.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["toolcall_lab"]
