@@ -64,6 +64,10 @@ Full table (per perturbation, tokens, malformed calls, the earlier laptop runs):
 thinking-only build; gemma3:4b has no tool support in Ollama): [`DECISIONS.md`](DECISIONS.md). Minutes per run:
 [`results/ci/RUNS.md`](results/ci/RUNS.md).
 
+**Next, in progress (P12):** do harness fixes close these failures without a bigger model? An act-or-ask nudge,
+argument repair, a strict text-call parser, and prompt vs code injection defences, each a flag. Protocol and predictions
+were committed before any arm ran: [`docs/PROTOCOL_P12.md`](docs/PROTOCOL_P12.md).
+
 Earlier runs on a 4 GB laptop GPU (qwen2.5-coder:3b strict and lenient, 3 runs of the thinking qwen3:4b) are in the same
 leaderboard, labelled by host. Their latencies aren't comparable with the CPU rows.
 
@@ -92,6 +96,8 @@ Hosted models: `--base-url https://openrouter.ai/api/v1 --api-key-env OPENROUTER
 toolcall_lab/sandbox.py    fake payments backend + tool schemas (amounts in paise, idempotency keys, flaky/injection modes)
 toolcall_lab/scenarios.py  requests + checks + the unsafe-event rules
 toolcall_lab/runner.py     agent loop over any OpenAI-compatible endpoint, perturbations
+toolcall_lab/harness.py    P12 harness fixes (nudge, argument repair, text-call parser, injection guards), each a flag
+docs/PROTOCOL_P12.md       P12 pre-registration: arms, metrics, rules and predictions
 toolcall_lab/cli.py        run / report
 tests/                     scripted tests of the sandbox and scorer
 results/ci/run_<id>/       CI runs: JSONL per model, .meta.json (host, Ollama and model digests), Ollama logs (gzipped)

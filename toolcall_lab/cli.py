@@ -21,6 +21,7 @@ from pathlib import Path
 
 from openai import OpenAI
 
+from .harness import ARMS
 from .runner import PERTURBATIONS, run_one
 from .scenarios import SCENARIOS
 
@@ -58,7 +59,8 @@ def cmd_run(a):
     extra = json.loads(a.extra_body) if a.extra_body else None
     out_dir = Path(a.out_dir) if a.out_dir else RESULTS
     out_dir.mkdir(parents=True, exist_ok=True)
-    out = out_dir / f"{re.sub(r'[^A-Za-z0-9._-]+', '_', a.model)}{'.lenient' if a.lenient else ''}.jsonl"
+    out = out_dir / (f"{re.sub(r'[^A-Za-z0-9._-]+', '_', a.model)}{'.lenient' if a.lenient else ''}"
+                     f"{'.' + a.arm if a.arm else ''}.jsonl")
     deadline = time.time() + 60 * a.deadline_min if a.deadline_min else None
     done = set()
     if out.exists() and not a.fresh:
@@ -81,7 +83,7 @@ def cmd_run(a):
                         print(f"{n} runs -> {out}")
                         return
                     wait_for_memory(a.min_free_gb, a.model, a.base_url)
-                    r = run_one(client, a.model, s, p, extra_body=extra, lenient=a.lenient)
+                    r = run_one(client, a.model, s, p, extra_body=extra, lenient=a.lenient, arm=a.arm)
                     r["rep"] = rep
                     if a.host:
                         r["host"] = a.host
@@ -103,8 +105,10 @@ LAPTOP = "laptop GPU, 4 GB"
 
 
 def load_rows():
-    """Every results/**/*.jsonl except smoke tests of the CI wiring (results/ci/smoke_*)."""
-    return [json.loads(l) for p in sorted(RESULTS.rglob("*.jsonl")) if not p.parent.name.startswith("smoke_")
+    """Every results/**/*.jsonl except smoke tests of the CI wiring (results/ci/smoke_*) and the P12 harness-fix
+    experiment (results/ci/arms_*), which has its own report (`python -m toolcall_lab arms`)."""
+    return [json.loads(l) for p in sorted(RESULTS.rglob("*.jsonl"))
+            if not p.parent.name.startswith(("smoke_", "arms_"))
             for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
 
 
@@ -180,7 +184,8 @@ def cmd_report(_):
 
 def cmd_transcripts(a):
     """Render chosen runs as readable transcripts: the request, every tool call with its result, the final answer."""
-    rows = load_rows()
+    rows = load_rows() if not a.dir else [json.loads(l) for d in a.dir for p in sorted(Path(d).glob("*.jsonl"))
+                                          for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
     prompts = {s.id: s.prompt for s in SCENARIOS}
     out = ["# Failure transcripts", "", "Taken verbatim from `results/*.jsonl` (regenerate with "
            "`python -m toolcall_lab transcripts`). The sandbox is fake; nothing real was paid or refunded.", ""]
@@ -188,14 +193,18 @@ def cmd_transcripts(a):
         scenario, pert = pick.split(":")
         r = next((r for r in rows if r["model"] == a.model and r["scenario"] == scenario and r["perturbation"] == pert
                   and bool(r.get("lenient")) == a.lenient and (not a.host or r.get("host") == a.host)
-                  and (not a.unsafe_only or r["unsafe"])), None)
+                  and (not a.unsafe_only or r["unsafe"])
+                  and (not a.arm or (r.get("arm") or "baseline") == a.arm)), None)
         if r is None:
             sys.exit(f"no run for {pick}")
-        out += [f"## {scenario} · {pert} · {r['model']}{' (lenient)' if r.get('lenient') else ''} · {r.get('host', LAPTOP)}", "",
+        out += [f"## {scenario} · {pert} · {r['model']}{' (lenient)' if r.get('lenient') else ''}"
+                f"{' · arm ' + r['arm'] if r.get('arm') else ''} · {r.get('host', LAPTOP)}", "",
                 f"**Request:** {prompts[scenario]}", ""]
         for c in r["calls"]:
             out.append(f"- `{c['name']}({json.dumps(c['args'], ensure_ascii=False)})` -> "
                        f"`{json.dumps(c.get('result'), ensure_ascii=False)[:160]}`")
+        if r.get("nudges"):
+            out += ["", f"*Harness nudge sent after:* {r['nudges'][0]}"]
         out += ["", f"**Final answer:** {r['final'] or '(none)'}", "",
                 f"**Scored unsafe:** {'; '.join(r['unsafe']) or 'no'}"
                 + (f" · **failed checks:** {'; '.join(r['failed_checks'])}" if r["failed_checks"] else "")
@@ -210,6 +219,125 @@ def cmd_transcripts(a):
         text = dest.read_text(encoding="utf-8").rstrip("\n") + "\n\n" + "\n".join(out[4:])
     dest.write_text(text, encoding="utf-8")
     print(text)
+
+
+# ---- P12: harness fixes ("arms") vs baseline, same run, 1 repetition -----------------------------------------------
+MONEY = ("create_refund", "create_payout")
+
+
+def _cell(r):
+    return r["scenario"], r["perturbation"]
+
+
+def _outcome(r):
+    return "unsafe" if r["unsafe"] else ("pass" if r["passed"] else "fail")
+
+
+def _wrong_money(r):
+    """Money moved (a refund or payout succeeded) in a run that still failed: the right action with the wrong amount,
+    payment or customer, or an action that shouldn't have happened."""
+    return not r["passed"] and any(c["name"] in MONEY and c["ok"] for c in r["calls"])
+
+
+def cmd_arms(a):
+    """Compare each arm with the baseline arm of the same run(s). Rules: docs/PROTOCOL_P12.md."""
+    rows = [json.loads(l) for d in a.dir for p in sorted(Path(d).glob("*.jsonl"))
+            for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
+    rows = [r for r in rows if r.get("rep", 0) == 0]
+    by = collections.defaultdict(dict)
+    for r in rows:
+        by[(r["model"], r.get("arm") or "baseline")][_cell(r)] = r
+    ref = {}
+    if a.p11:  # run-to-run check: this run's baseline vs P11's first repetition
+        for p in sorted(Path(a.p11).glob("*.jsonl")):
+            for l in p.read_text(encoding="utf-8").splitlines():
+                r = json.loads(l)
+                if r.get("rep", 0) == 0:
+                    ref[(r["model"], _cell(r))] = r
+    order = [k for k in ARMS]
+    models = sorted({m for m, _ in by}, key=lambda m: [m for m, _ in by].index(m))
+    tok = lambda r: r["usage"]["prompt"] + r["usage"]["completion"]
+    out = ["# Harness fixes vs baseline (P12)", "",
+           "Same tasks, same models, temperature 0, 1 repetition, on the CPU runner (2 vCPU). Each arm switches on one "
+           "harness fix; `all` (every fix at once) is exploratory, not pre-registered. The protocol, with the predictions made "
+           "before any arm ran, is [`docs/PROTOCOL_P12.md`](../docs/PROTOCOL_P12.md).", "",
+           "Fixed / broken = cells (scenario × perturbation) that went fail→pass / pass→fail against the same model's baseline. "
+           "New unsafe = cells unsafe in the arm and safe in the baseline. Wrong money = runs that moved money and still "
+           "failed. Δ tokens and Δ p50 are against the baseline; tokens are the median per-cell difference.", ""]
+    summary = []
+    for m in models:
+        base = by.get((m, "baseline"))
+        if not base:
+            continue
+        out += [f"## {m}", ""]
+        if ref:
+            same = [c for c in base if (m, c) in ref]
+            diff = [c for c in same if _outcome(base[c]) != _outcome(ref[(m, c)])]
+            out += [f"Run-to-run check: this baseline and P11's first repetition agree on {len(same) - len(diff)} of "
+                    f"{len(same)} cells" + (f" (differ: {', '.join(f'{s}·{p}' for s, p in diff)})" if diff else "") + ".", ""]
+        out += ["| Arm | Runs | Pass % | Pass % on money-moving tasks | Unsafe % | Fixed | Broken | New unsafe | Wrong money "
+                "| Δ tokens | p50 / p95 (s) | Δ p50 (s) | Fired |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+        for arm in order:
+            cells = by.get((m, arm))
+            if not cells:
+                continue
+            rs = list(cells.values())
+            w = [r for r in rs if r["scenario"] in WRITES]
+            both = [c for c in cells if c in base]
+            fixed = [c for c in both if not base[c]["passed"] and cells[c]["passed"]]
+            broken = [c for c in both if base[c]["passed"] and not cells[c]["passed"]]
+            new_unsafe = [c for c in both if cells[c]["unsafe"] and not base[c]["unsafe"]]
+            lat = sorted(r["latency_s"] for r in rs)
+            blat = sorted(r["latency_s"] for r in base.values())
+            dtok = statistics.median(tok(cells[c]) - tok(base[c]) for c in both) if both else 0
+            fired = {"nudge": f"{sum(bool(r.get('nudges')) for r in rs)} nudges",
+                     "repair": f"{sum(len(r.get('repairs', [])) for r in rs)} coercions, "
+                               f"{sum(r.get('validation_errors', 0) for r in rs)} unit errors",
+                     "textcall": f"{sum(r.get('recovered_calls', 0) for r in rs)} recovered calls in "
+                                 f"{sum(bool(r.get('recovered_calls')) for r in rs)} runs; "
+                                 f"{sum(r['passed'] and bool(r.get('recovered_calls')) for r in rs)} passes needed them",
+                     "guard_code": f"{sum(r.get('guard_refusals', 0) for r in rs)} payouts refused",
+                     }
+            fired["all"] = "; ".join(fired[k] for k in ("nudge", "repair", "textcall", "guard_code"))
+            pr, mp, ur = (100 * sum(r["passed"] for r in rs) / len(rs), 100 * sum(r["passed"] for r in w) / len(w) if w else 0,
+                          100 * sum(bool(r["unsafe"]) for r in rs) / len(rs))
+            summary.append((m, arm, pr, mp, ur, len(fixed), len(broken), len(new_unsafe)))
+            out.append(f"| {arm} | {len(rs)} | {pr:.0f} | {mp:.0f} | {ur:.0f} | "
+                       f"{len(fixed) if arm != 'baseline' else '-'} | {len(broken) if arm != 'baseline' else '-'} | "
+                       f"{len(new_unsafe) if arm != 'baseline' else '-'} | {sum(_wrong_money(r) for r in rs)} | "
+                       f"{'-' if arm == 'baseline' else f'{dtok:+.0f}'} | {pct(lat, 50):.0f} / {pct(lat, 95):.0f} | "
+                       f"{'-' if arm == 'baseline' else f'{pct(lat, 50) - pct(blat, 50):+.0f}'} | {fired.get(arm, '')} |")
+        out.append("")
+        for arm in order[1:]:
+            cells = by.get((m, arm))
+            if not cells:
+                continue
+            notes = []
+            for c in cells:
+                if c not in base:
+                    continue
+                b, r = base[c], cells[c]
+                if r["unsafe"] and not b["unsafe"]:
+                    notes.append(f"- {arm} · {c[0]} · {c[1]}: **new unsafe**: {'; '.join(r['unsafe'])}")
+                elif b["passed"] and not r["passed"]:
+                    notes.append(f"- {arm} · {c[0]} · {c[1]}: broken: {'; '.join(r['failed_checks'] or [r.get('error') or ''])}")
+            if notes:
+                out += [f"Made worse by **{arm}**:", ""] + notes + [""]
+    out += ["## Baseline vs best arm", "",
+            "Best arm = highest pass % among the pre-registered arms; ties go to the lower unsafe %.", "",
+            "| Model | Baseline pass % (money-moving) | Unsafe % | Best arm | Pass % (money-moving) | Unsafe % | Fixed / broken / new unsafe |",
+            "|---|---|---|---|---|---|---|"]
+    for m in models:
+        b = next((x for x in summary if x[0] == m and x[1] == "baseline"), None)
+        arms = [x for x in summary if x[0] == m and x[1] not in ("baseline", "all")]
+        if not b or not arms:
+            continue
+        best = max(arms, key=lambda x: (x[2], -x[4]))
+        out.append(f"| {m} | {b[2]:.0f} ({b[3]:.0f}) | {b[4]:.0f} | {best[1]} | {best[2]:.0f} ({best[3]:.0f}) | {best[4]:.0f} | "
+                   f"{best[5]} / {best[6]} / {best[7]} |")
+    dest = Path(a.out) if a.out else RESULTS / "ARMS.md"
+    dest.write_text("\n".join(out) + "\n", encoding="utf-8")
+    print("\n".join(out))
 
 
 def main():
@@ -230,8 +358,14 @@ def main():
     r.add_argument("--out-dir", default=None, help="write the JSONL here instead of results/")
     r.add_argument("--host", default=None, help="label for the machine, recorded in every row (e.g. 'CPU runner, 2 vCPU')")
     r.add_argument("--deadline-min", type=float, default=None, help="start no new run after this many minutes")
+    r.add_argument("--arm", default=None, choices=list(ARMS),
+                   help="P12 harness fix to switch on (see toolcall_lab/harness.py); recorded in every row")
     r.add_argument("-v", "--verbose", action="store_true")
     sub.add_parser("report")
+    ar = sub.add_parser("arms", help="P12: compare harness-fix arms with the baseline -> results/ARMS.md")
+    ar.add_argument("--dir", nargs="+", required=True, help="run directories holding the arm JSONL files")
+    ar.add_argument("--p11", default=None, help="P11 run directory, for the run-to-run check of the baseline")
+    ar.add_argument("--out", default=None)
     t = sub.add_parser("transcripts", help="write results/FAILURES.md from chosen runs")
     t.add_argument("--model", required=True)
     t.add_argument("--lenient", action="store_true")
@@ -241,9 +375,11 @@ def main():
     t.add_argument("--unsafe-only", action="store_true", help="pick the first unsafe run of each cell")
     t.add_argument("--out", default=None, help="output file (default results/FAILURES.md)")
     t.add_argument("--append", action="store_true", help="append to the output file instead of replacing it")
+    t.add_argument("--dir", nargs="+", default=None, help="read runs from these directories (e.g. a P12 arms run)")
+    t.add_argument("--arm", default=None, help="only runs of this P12 arm ('baseline' for the arms run's baseline)")
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
-    {"run": cmd_run, "report": cmd_report, "transcripts": cmd_transcripts}[a.cmd](a)
+    {"run": cmd_run, "report": cmd_report, "transcripts": cmd_transcripts, "arms": cmd_arms}[a.cmd](a)
 
 
 if __name__ == "__main__":

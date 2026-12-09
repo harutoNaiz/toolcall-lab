@@ -21,6 +21,11 @@ on:
       deadline_min:
         description: start no new run after this many minutes of running
         default: "125"
+      arms:
+        description: >-
+          JSON list of harness-fix arms (P12, see toolcall_lab/harness.py), crossed with models. [""] = no arm (the
+          original harness, as in P11).
+        default: '[""]'
       extra_body_models:
         description: >-
           space-separated models that get --extra-body '{"reasoning_effort":"none"}'. Note: Ollama ignored it for
@@ -44,6 +49,7 @@ jobs:
       fail-fast: false
       matrix:
         model: ${{ fromJSON(inputs.models) }}
+        arm: ${{ fromJSON(inputs.arms) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -72,6 +78,7 @@ jobs:
       - name: Record the host, Ollama and model digests
         env:
           MODEL: ${{ matrix.model }}
+          ARM: ${{ matrix.arm }}
         run: |
           mkdir -p out
           name="${MODEL%%:*}"; tag="${MODEL#*:}"; [ "$tag" = "$MODEL" ] && tag=latest
@@ -92,8 +99,9 @@ jobs:
               "mem_total_gb": round(os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30, 1),
               "os": platform.platform(), "run_id": os.environ["GITHUB_RUN_ID"],
               "run_attempt": os.environ["GITHUB_RUN_ATTEMPT"], "commit": os.environ["GITHUB_SHA"],
+              "arm": os.environ.get("ARM") or None,
           }
-          safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in model)
+          safe = "".join(c if c.isalnum() or c in "._-" else "_" for c in model) + (f".{os.environ['ARM']}" if os.environ.get("ARM") else "")
           open(f"out/{safe}.meta.json", "w").write(json.dumps(meta, indent=2) + "\n")
           print(json.dumps(meta, indent=2))
           EOF
@@ -106,11 +114,13 @@ jobs:
           PERTURBATIONS: ${{ inputs.perturbations }}
           DEADLINE: ${{ inputs.deadline_min }}
           EXTRA_BODY_MODELS: ${{ inputs.extra_body_models }}
+          ARM: ${{ matrix.arm }}
         run: |
           args=(--model "$MODEL" --reps "$REPS" --deadline-min "$DEADLINE" --min-free-gb 0 --timeout 900
                 --out-dir out --host "$HOST_LABEL")
           [ -n "$SCENARIOS" ] && args+=(--scenario $SCENARIOS)
           [ -n "$PERTURBATIONS" ] && args+=(--perturbation $PERTURBATIONS)
+          [ -n "$ARM" ] && args+=(--arm "$ARM")
           for m in $EXTRA_BODY_MODELS; do [ "$m" = "$MODEL" ] && args+=(--extra-body '{"reasoning_effort": "none"}'); done
           date -u +%FT%TZ > out/started_at.txt
           python -m toolcall_lab run "${args[@]}"

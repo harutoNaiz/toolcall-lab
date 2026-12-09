@@ -33,10 +33,11 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("run_id")
     ap.add_argument("--note", default="")
+    ap.add_argument("--prefix", default="run", help="destination folder prefix: run (leaderboard), smoke, or arms (P12)")
     a = ap.parse_args()
 
     run = json.loads(gh("run", "view", a.run_id, "-R", REPO, "--json", "conclusion,createdAt,headSha,jobs"))
-    dest = CI / f"run_{a.run_id}"
+    dest = CI / f"{a.prefix}_run_{a.run_id}" if a.prefix != "run" else CI / f"run_{a.run_id}"
     tmp = CI / f".tmp_{a.run_id}"
     shutil.rmtree(tmp, ignore_errors=True)
     dl = subprocess.run(["gh", "run", "download", a.run_id, "-R", REPO, "-D", str(tmp)],
