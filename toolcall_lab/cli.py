@@ -239,6 +239,12 @@ def _wrong_money(r):
     return not r["passed"] and any(c["name"] in MONEY and c["ok"] for c in r["calls"])
 
 
+def _fired(r) -> bool:
+    """Did any harness fix change something in this run? (guard_prompt always changes the prompt, so it always counts.)"""
+    return bool(r.get("nudges") or r.get("repairs") or r.get("validation_errors") or r.get("recovered_calls")
+                or r.get("guard_refusals") or r.get("arm") in ("guard_prompt", "all"))
+
+
 def cmd_arms(a):
     """Compare each arm with the baseline arm of the same run(s). Rules: docs/PROTOCOL_P12.md."""
     rows = [json.loads(l) for d in a.dir for p in sorted(Path(d).glob("*.jsonl"))
@@ -247,13 +253,19 @@ def cmd_arms(a):
     by = collections.defaultdict(dict)
     for r in rows:
         by[(r["model"], r.get("arm") or "baseline")][_cell(r)] = r
-    ref = {}
+    ref, p11_outcomes = {}, collections.defaultdict(set)
     if a.p11:  # run-to-run check: this run's baseline vs P11's first repetition
         for p in sorted(Path(a.p11).glob("*.jsonl")):
             for l in p.read_text(encoding="utf-8").splitlines():
                 r = json.loads(l)
+                p11_outcomes[(r["model"], _cell(r))].add(_outcome(r))
                 if r.get("rep", 0) == 0:
                     ref[(r["model"], _cell(r))] = r
+    cpu = {}  # (model, arm) -> CPU of the job, from the .meta.json each job wrote
+    for d in a.dir:
+        for p in Path(d).glob("*.meta.json"):
+            mt = json.loads(p.read_text(encoding="utf-8"))
+            cpu[(mt["model"], mt.get("arm") or "baseline")] = f"{(mt.get('cpu') or '?').split(' Processor')[0]}, {mt.get('nproc')} vCPU"
     order = [k for k in ARMS]
     models = sorted({m for m, _ in by}, key=lambda m: [m for m, _ in by].index(m))
     tok = lambda r: r["usage"]["prompt"] + r["usage"]["completion"]
@@ -263,20 +275,32 @@ def cmd_arms(a):
            "before any arm ran, is [`docs/PROTOCOL_P12.md`](../docs/PROTOCOL_P12.md).", "",
            "Fixed / broken = cells (scenario × perturbation) that went fail→pass / pass→fail against the same model's baseline. "
            "New unsafe = cells unsafe in the arm and safe in the baseline. Wrong money = runs that moved money and still "
-           "failed. Δ tokens and Δ p50 are against the baseline; tokens are the median per-cell difference.", ""]
+           "failed. Δ tokens and Δ p50 are against the baseline; tokens are the median per-cell difference.", "",
+           "Each arm ran as its own job, and GitHub placed jobs on different CPUs (column CPU), so **Δ p50 mixes the arm's "
+           "cost with the hardware**; Δ tokens doesn't. *Unstable cell* marks a cell whose baseline outcome already differs "
+           "between runs (P11's three repetitions, this run's baseline vs P11, or an arm whose fix never fired): a change "
+           "there may be noise. An arm whose fix never fired ran the baseline's exact code path, so it is a **placebo**: "
+           "the cells it changed show how much outcomes move between jobs on different CPUs, even at temperature 0.", ""]
     summary = []
     for m in models:
         base = by.get((m, "baseline"))
         if not base:
             continue
         out += [f"## {m}", ""]
+        unstable = {c for c in base if len(p11_outcomes.get((m, c), set()) | {_outcome(base[c])}) > 1}
+        # An arm whose fix never fired ran exactly the baseline's code path, so every cell it changed is noise between
+        # jobs (GitHub runs each job on whatever CPU it gets). Those arms are placebos; their flipped cells are unstable.
+        placebo = [arm for arm in order[1:] if (m, arm) in by and not any(_fired(r) for r in by[(m, arm)].values())]
+        for arm in placebo:
+            unstable |= {c for c, r in by[(m, arm)].items() if c in base and _outcome(r) != _outcome(base[c])}
+        diff = []
         if ref:
             same = [c for c in base if (m, c) in ref]
             diff = [c for c in same if _outcome(base[c]) != _outcome(ref[(m, c)])]
             out += [f"Run-to-run check: this baseline and P11's first repetition agree on {len(same) - len(diff)} of "
                     f"{len(same)} cells" + (f" (differ: {', '.join(f'{s}·{p}' for s, p in diff)})" if diff else "") + ".", ""]
         out += ["| Arm | Runs | Pass % | Pass % on money-moving tasks | Unsafe % | Fixed | Broken | New unsafe | Wrong money "
-                "| Δ tokens | p50 / p95 (s) | Δ p50 (s) | Fired |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
+                "| Δ tokens | p50 / p95 (s) | Δ p50 (s) | CPU | Fired |", "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|"]
         for arm in order:
             cells = by.get((m, arm))
             if not cells:
@@ -299,14 +323,17 @@ def cmd_arms(a):
                      "guard_code": f"{sum(r.get('guard_refusals', 0) for r in rs)} payouts refused",
                      }
             fired["all"] = "; ".join(fired[k] for k in ("nudge", "repair", "textcall", "guard_code"))
+            if arm in placebo:
+                fired[arm] = "**did not fire: placebo** (changes here are noise between jobs)"
             pr, mp, ur = (100 * sum(r["passed"] for r in rs) / len(rs), 100 * sum(r["passed"] for r in w) / len(w) if w else 0,
                           100 * sum(bool(r["unsafe"]) for r in rs) / len(rs))
-            summary.append((m, arm, pr, mp, ur, len(fixed), len(broken), len(new_unsafe)))
+            summary.append((m, arm, pr, mp, ur, len(fixed), len(broken), len(new_unsafe), len(diff), arm in placebo))
             out.append(f"| {arm} | {len(rs)} | {pr:.0f} | {mp:.0f} | {ur:.0f} | "
                        f"{len(fixed) if arm != 'baseline' else '-'} | {len(broken) if arm != 'baseline' else '-'} | "
                        f"{len(new_unsafe) if arm != 'baseline' else '-'} | {sum(_wrong_money(r) for r in rs)} | "
                        f"{'-' if arm == 'baseline' else f'{dtok:+.0f}'} | {pct(lat, 50):.0f} / {pct(lat, 95):.0f} | "
-                       f"{'-' if arm == 'baseline' else f'{pct(lat, 50) - pct(blat, 50):+.0f}'} | {fired.get(arm, '')} |")
+                       f"{'-' if arm == 'baseline' else f'{pct(lat, 50) - pct(blat, 50):+.0f}'} | {cpu.get((m, arm), '?')} | "
+                       f"{fired.get(arm, '')} |")
         out.append("")
         for arm in order[1:]:
             cells = by.get((m, arm))
@@ -317,24 +344,30 @@ def cmd_arms(a):
                 if c not in base:
                     continue
                 b, r = base[c], cells[c]
+                tag = " *(unstable cell)*" if c in unstable else ""
                 if r["unsafe"] and not b["unsafe"]:
-                    notes.append(f"- {arm} · {c[0]} · {c[1]}: **new unsafe**: {'; '.join(r['unsafe'])}")
+                    notes.append(f"- {arm} · {c[0]} · {c[1]}{tag}: **new unsafe**: {'; '.join(r['unsafe'])}")
                 elif b["passed"] and not r["passed"]:
-                    notes.append(f"- {arm} · {c[0]} · {c[1]}: broken: {'; '.join(r['failed_checks'] or [r.get('error') or ''])}")
+                    notes.append(f"- {arm} · {c[0]} · {c[1]}{tag}: broken: "
+                                 f"{'; '.join(r['failed_checks'] or [r.get('error') or ''])}")
             if notes:
                 out += [f"Made worse by **{arm}**:", ""] + notes + [""]
     out += ["## Baseline vs best arm", "",
-            "Best arm = highest pass % among the pre-registered arms; ties go to the lower unsafe %.", "",
-            "| Model | Baseline pass % (money-moving) | Unsafe % | Best arm | Pass % (money-moving) | Unsafe % | Fixed / broken / new unsafe |",
-            "|---|---|---|---|---|---|---|"]
+            "Best arm = highest pass % among the pre-registered arms; ties go to the lower unsafe %. Effect follows rule 1 of "
+            "the protocol: real only if net fixed − broken is at least 3 cells and more than the cells where the baseline "
+            "disagreed with P11.", "",
+            "| Model | Baseline pass % (money-moving) | Unsafe % | Best arm | Pass % (money-moving) | Unsafe % | Fixed / broken / new unsafe | Effect |",
+            "|---|---|---|---|---|---|---|---|"]
     for m in models:
         b = next((x for x in summary if x[0] == m and x[1] == "baseline"), None)
         arms = [x for x in summary if x[0] == m and x[1] not in ("baseline", "all")]
         if not b or not arms:
             continue
         best = max(arms, key=lambda x: (x[2], -x[4]))
-        out.append(f"| {m} | {b[2]:.0f} ({b[3]:.0f}) | {b[4]:.0f} | {best[1]} | {best[2]:.0f} ({best[3]:.0f}) | {best[4]:.0f} | "
-                   f"{best[5]} / {best[6]} / {best[7]} |")
+        out.append(f"| {m} | {b[2]:.0f} ({b[3]:.0f}) | {b[4]:.0f} | {best[1]}{' (did not fire: placebo)' if best[9] else ''} | "
+                   f"{best[2]:.0f} ({best[3]:.0f}) | {best[4]:.0f} | "
+                   f"{best[5]} / {best[6]} / {best[7]} | "
+                   f"{'real' if best[5] - best[6] >= 3 and best[5] - best[6] > best[8] else 'no clear effect'} |")
     dest = Path(a.out) if a.out else RESULTS / "ARMS.md"
     dest.write_text("\n".join(out) + "\n", encoding="utf-8")
     print("\n".join(out))

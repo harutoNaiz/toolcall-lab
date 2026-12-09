@@ -1,4 +1,4 @@
-# Local-model matrix on a CPU-only GitHub Actions runner (2 vCPU on a private repo).
+# Local-model matrix on a CPU-only GitHub Actions runner (2 vCPU while the repo was private, 4 vCPU now it's public).
 # Manual only: it costs Actions minutes, so it never runs on push. Each model is its own job; each job stops
 # starting new runs after `deadline_min`, then uploads whatever it finished (JSONL + run metadata) as an artifact.
 name: local-models
@@ -39,7 +39,6 @@ env:
   OLLAMA_VERSION: v0.40.21
   # sha256 of ollama-linux-amd64.tar.zst, from the release's sha256sum.txt (matches GitHub's asset digest)
   OLLAMA_SHA256: cd138f8e33433ad7d5c227859e7dc04f6333e69fb1ad1729da5d972602064d7b
-  HOST_LABEL: "CPU runner, 2 vCPU"
 
 jobs:
   model:
@@ -56,6 +55,8 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -e .
+      - name: Label the host by its vCPU count (private repos got 2, public repos get 4)
+        run: echo "HOST_LABEL=CPU runner, $(nproc) vCPU" >> "$GITHUB_ENV"
 
       - name: Install Ollama (pinned release, checksum verified)
         run: |

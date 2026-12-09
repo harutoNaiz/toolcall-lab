@@ -48,8 +48,16 @@ def main() -> None:
     for art in sorted(tmp.iterdir()) if tmp.exists() else []:
         model_files = list((art / "out").glob("*.meta.json")) if (art / "out").exists() else []
         stem = model_files[0].name.removesuffix(".meta.json") if model_files else art.name
+        nproc = json.loads(model_files[0].read_text(encoding="utf-8")).get("nproc") if model_files else None
         for f in (art / "out").glob("*") if (art / "out").exists() else []:
             name = f.name if f.suffix in (".jsonl", ".json") else f"{stem}.{f.name}"
+            if f.suffix == ".jsonl" and nproc:  # rows carry the workflow's host label; make it match the vCPUs recorded
+                rows = [json.loads(l) for l in f.read_text(encoding="utf-8").splitlines() if l.strip()]
+                for r in rows:
+                    if r.get("host", "").startswith("CPU runner"):
+                        r["host"] = f"CPU runner, {nproc} vCPU"
+                (dest / name).write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8")
+                continue
             shutil.copy(f, dest / name)
         if (art / "ollama.log").exists():  # per-request timing lines: large, so keep them gzipped
             with open(art / "ollama.log", "rb") as src, gzip.GzipFile(dest / f"{stem}.ollama.log.gz", "wb", mtime=0) as gz:

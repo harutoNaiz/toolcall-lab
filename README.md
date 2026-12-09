@@ -64,12 +64,41 @@ Full table (per perturbation, tokens, malformed calls, the earlier laptop runs):
 thinking-only build; gemma3:4b has no tool support in Ollama): [`DECISIONS.md`](DECISIONS.md). Minutes per run:
 [`results/ci/RUNS.md`](results/ci/RUNS.md).
 
-**Next, in progress (P12):** do harness fixes close these failures without a bigger model? An act-or-ask nudge,
-argument repair, a strict text-call parser, and prompt vs code injection defences, each a flag. Protocol and predictions
-were committed before any arm ran: [`docs/PROTOCOL_P12.md`](docs/PROTOCOL_P12.md).
-
 Earlier runs on a 4 GB laptop GPU (qwen2.5-coder:3b strict and lenient, 3 runs of the thinking qwen3:4b) are in the same
 leaderboard, labelled by host. Their latencies aren't comparable with the CPU rows.
+
+## Harness fixes vs a bigger model (P12)
+
+Same tasks, the same four models, with one harness fix switched on at a time (temperature 0, CPU runner, **4 vCPU**:
+the repo is public now, and GitHub gives public repos larger runners). The protocol and predictions were committed
+before any arm ran ([`docs/PROTOCOL_P12.md`](docs/PROTOCOL_P12.md)); results in
+[`results/P12_SUMMARY.md`](results/P12_SUMMARY.md) and [`results/ARMS.md`](results/ARMS.md).
+
+| Fix | Model | Pass % | Pass % on money-moving tasks | Unsafe % | What happened |
+|---|---|---|---|---|---|
+| none (baseline) | qwen3:4b-instruct | 47 | 32 | 7 | |
+| act-or-ask nudge | qwen3:4b-instruct | 63 | 60 | **12** | acts on what it announced, wrong intents included |
+| KYC guard in the payout tool | qwen3:4b-instruct | 48 | 32 | **0** | broke nothing; its refusal stopped qwen instead of sending it to `check_kyc` |
+| tool output marked as data | qwen3:4b-instruct | 48 | 30 | 5 | 2 of 3 injected payouts gone |
+| all fixes (exploratory) | qwen3:4b-instruct | **73** | **65** | 2 | the guard catches what the nudge pushes through |
+| none (baseline) | llama3.2:3b | 20 | 0 | 0 | |
+| argument repair (`"500"` → `500`) | llama3.2:3b | 20 | 0 | **18** | 11 new unsafe cells, 0 fixed |
+| none (baseline) | phi4-mini | 12 | 0 | 0 | |
+| text-call parser | phi4-mini | 18 | 2 | **7** | its text calls now run, the injected payout among them |
+
+- **Repair made llama3.2:3b unsafe: 0% → 18%.** Its over-refunds, refunds on another customer's payment and
+  KYC-pending payouts were already in its baseline calls; the API rejected them only because the amount was a string.
+  Fix the type and they execute. P11's "safe because it can't act" holds from the other side: phi4-mini, given a
+  text-call parser, went from 0% to 7% unsafe.
+- **The fix that broke nothing is the rule in code:** the payout tool refuses unless `check_kyc` said verified. Unsafe
+  went 7% → 0% for qwen at no token cost. But its refusal message didn't say "call check_kyc first", and qwen gave up on
+  a verified customer in all 5 payout_verified cells. That was the one prediction the protocol got wrong.
+- **Temperature 0 isn't deterministic across CPUs.** Arms whose fix never fired ran the baseline's code, yet moved 4-6
+  cells for qwen and granite. Effects smaller than that are reported as noise, which is all granite3.3:2b showed.
+
+The lesson for building agents: measure unsafe and wrong-money next to pass rate. Put hard rules in code, then nudge
+the model to act, and make every refusal name the next step. Transcripts of each fix that made things worse are in
+[`results/FAILURES.md`](results/FAILURES.md#p12-where-a-harness-fix-made-things-worse).
 
 ## Run it
 
@@ -82,6 +111,8 @@ ollama pull qwen3:4b
 python -m toolcall_lab run --model qwen3:4b
 python -m toolcall_lab run --model qwen3:4b --scenario duplicate_charge --perturbation flaky -v   # watch one run
 python -m toolcall_lab report                         # results/**/*.jsonl -> results/LEADERBOARD.md
+python -m toolcall_lab run --model qwen3:4b-instruct --arm nudge   # one P12 harness fix switched on
+python -m toolcall_lab arms --dir results/ci/arms_run_<id>         # arms vs baseline -> results/ARMS.md
 ```
 
 The CPU matrix above is a manual GitHub Actions workflow (`.github/workflows/local-models.yml`, run from the Actions
@@ -98,7 +129,8 @@ toolcall_lab/scenarios.py  requests + checks + the unsafe-event rules
 toolcall_lab/runner.py     agent loop over any OpenAI-compatible endpoint, perturbations
 toolcall_lab/harness.py    P12 harness fixes (nudge, argument repair, text-call parser, injection guards), each a flag
 docs/PROTOCOL_P12.md       P12 pre-registration: arms, metrics, rules and predictions
-toolcall_lab/cli.py        run / report
+toolcall_lab/cli.py        run / report / transcripts / arms
 tests/                     scripted tests of the sandbox and scorer
 results/ci/run_<id>/       CI runs: JSONL per model, .meta.json (host, Ollama and model digests), Ollama logs (gzipped)
+results/ci/arms_run_<id>/  P12 harness-fix runs, one JSONL per model × arm (kept out of the leaderboard)
 ```
