@@ -1,5 +1,7 @@
 # toolcall-lab
 
+[![ci](https://github.com/harutoNaiz/toolcall-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/harutoNaiz/toolcall-lab/actions/workflows/ci.yml) [![quickstart](https://github.com/harutoNaiz/toolcall-lab/actions/workflows/quickstart.yml/badge.svg)](https://github.com/harutoNaiz/toolcall-lab/actions/workflows/quickstart.yml)
+
 Small open-weight models calling a payments API: what goes wrong, and which harness fixes help or hurt.
 Every run is scored on what the model **did** to a fake payments backend, not on what it said.
 
