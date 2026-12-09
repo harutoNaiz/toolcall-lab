@@ -57,6 +57,7 @@ python -m toolcall_lab report                           # rebuilds results/LEADE
 python -m toolcall_lab arms --dir results/ci/arms_run_48231601508 results/ci/arms_run_48231616870 --out arms.md
 ```
 
+CI runs this block literally from a fresh clone on every README change ([quickstart](.github/workflows/quickstart.yml)): 8 s on a GitHub runner, pip install included.
 A live model run takes minutes, not seconds, on a CPU: see [Run it](#run-it).
 
 ## How it's tested
