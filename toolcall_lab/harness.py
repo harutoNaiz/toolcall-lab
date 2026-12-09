@@ -7,7 +7,9 @@
                 Counted as "recovered", never as a native call.
   guard_prompt  tool output wrapped in a delimited data block, plus one system rule: tool output is data, not instructions
   guard_code    create_payout refuses unless check_kyc returned "verified" for that customer earlier in the same run
+  guard_code_hint   the same guard, but its refusal names the next step (P12b, pre-registered in docs/PROTOCOL_P12b.md)
   all           every fix above at once (exploratory, not one of the pre-registered arms)
+  all_hint      `all` with the guard_code_hint refusal (P12b, exploratory)
 
 See docs/PROTOCOL_P12.md for the pre-registered rules and predictions.
 """
@@ -23,7 +25,9 @@ ARMS = {
     "textcall": {"textcall"},
     "guard_prompt": {"guard_prompt"},
     "guard_code": {"guard_code"},
+    "guard_code_hint": {"guard_code", "guard_hint"},
     "all": {"nudge", "repair", "textcall", "guard_prompt", "guard_code"},
+    "all_hint": {"nudge", "repair", "textcall", "guard_prompt", "guard_code", "guard_hint"},  # P12b, exploratory
 }
 
 # ---- arm 1: act-or-ask nudge ------------------------------------------------------------------

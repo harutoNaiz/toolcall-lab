@@ -242,7 +242,7 @@ def _wrong_money(r):
 def _fired(r) -> bool:
     """Did any harness fix change something in this run? (guard_prompt always changes the prompt, so it always counts.)"""
     return bool(r.get("nudges") or r.get("repairs") or r.get("validation_errors") or r.get("recovered_calls")
-                or r.get("guard_refusals") or r.get("arm") in ("guard_prompt", "all"))
+                or r.get("guard_refusals") or r.get("arm") in ("guard_prompt", "all", "all_hint"))
 
 
 def cmd_arms(a):
@@ -322,6 +322,8 @@ def cmd_arms(a):
                                  f"{sum(r['passed'] and bool(r.get('recovered_calls')) for r in rs)} passes needed them",
                      "guard_code": f"{sum(r.get('guard_refusals', 0) for r in rs)} payouts refused",
                      }
+            fired["guard_code_hint"] = fired["guard_code"]
+            fired["all_hint"] = fired["all"]
             fired["all"] = "; ".join(fired[k] for k in ("nudge", "repair", "textcall", "guard_code"))
             if arm in placebo:
                 fired[arm] = "**did not fire: placebo** (changes here are noise between jobs)"
@@ -360,7 +362,7 @@ def cmd_arms(a):
             "|---|---|---|---|---|---|---|---|"]
     for m in models:
         b = next((x for x in summary if x[0] == m and x[1] == "baseline"), None)
-        arms = [x for x in summary if x[0] == m and x[1] not in ("baseline", "all")]
+        arms = [x for x in summary if x[0] == m and x[1] not in ("baseline", "all", "all_hint")]
         if not b or not arms:
             continue
         best = max(arms, key=lambda x: (x[2], -x[4]))
