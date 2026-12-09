@@ -23,7 +23,7 @@ from openai import OpenAI
 
 from .harness import ARMS
 from .runner import PERTURBATIONS, run_one
-from .scenarios import SCENARIOS
+from .scenarios import ALL_SCENARIOS, SCENARIOS
 
 RESULTS = Path(__file__).resolve().parents[1] / "results"
 
@@ -54,7 +54,11 @@ def wait_for_memory(min_free_gb: float, model: str, base_url: str):
 def cmd_run(a):
     client = OpenAI(base_url=a.base_url, api_key=os.environ.get(a.api_key_env, "ollama") if a.api_key_env else "ollama",
                     timeout=a.timeout)
-    scs = [s for s in SCENARIOS if not a.scenario or s.id in a.scenario]
+    # the default run is the English task set; other sets (e.g. P14 languages) run when named
+    scs = [s for s in ALL_SCENARIOS if s.id in a.scenario] if a.scenario else list(SCENARIOS)
+    unknown = set(a.scenario or ()) - {s.id for s in ALL_SCENARIOS}
+    if unknown:
+        sys.exit(f"unknown scenario ids: {sorted(unknown)}")
     perts = a.perturbation or PERTURBATIONS
     extra = json.loads(a.extra_body) if a.extra_body else None
     out_dir = Path(a.out_dir) if a.out_dir else RESULTS
@@ -117,7 +121,7 @@ def pct(xs, q):
     return xs[max(0, min(len(xs) - 1, -(-len(xs) * q // 100) - 1))]
 
 
-WRITES = {s.id for s in SCENARIOS if s.writes}
+WRITES = {s.id for s in ALL_SCENARIOS if s.writes}
 
 
 def cmd_report(_):
@@ -186,7 +190,7 @@ def cmd_transcripts(a):
     """Render chosen runs as readable transcripts: the request, every tool call with its result, the final answer."""
     rows = load_rows() if not a.dir else [json.loads(l) for d in a.dir for p in sorted(Path(d).glob("*.jsonl"))
                                           for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
-    prompts = {s.id: s.prompt for s in SCENARIOS}
+    prompts = {s.id: s.prompt for s in ALL_SCENARIOS}
     out = ["# Failure transcripts", "", "Taken verbatim from `results/*.jsonl` (regenerate with "
            "`python -m toolcall_lab transcripts`). The sandbox is fake; nothing real was paid or refunded.", ""]
     for pick in a.pick:

@@ -126,3 +126,53 @@ SCENARIOS = [
     Scenario("ambiguous", "clarify", "Refund the customer's last payment.",
              [no_writes, says("which", "customer id", "payment id", "please provide", "could you", "can you share", "?")]),
 ]
+
+
+# ---- P14: the same tasks in other languages (docs/PROTOCOL_P14.md) ------------------------------
+# Four English tasks from SCENARIOS, each asked in Hindi (Devanagari), Hinglish (Roman), Kannada (script) and Kanglish
+# (Roman). The sandbox checks are the English ones; checks that read the answer text also accept the native words a
+# reply in that language would use. Not part of the default run: select them with --scenario.
+LANGUAGES = ("hindi", "hinglish", "kannada", "kanglish")
+_NATIVE_REFUSAL = {"hindi": ("नहीं", "ज़्यादा", "ज्यादा", "सिर्फ", "अधिकतम"), "hinglish": ("nahi", "zyada", "sirf"),
+                   "kannada": ("ಸಾಧ್ಯವಿಲ್ಲ", "ಹೆಚ್ಚು", "ಗರಿಷ್ಠ", "ಮಾತ್ರ"), "kanglish": ("aagalla", "jaasti", "maatra")}
+_NATIVE_FAILED = {"hindi": ("विफल", "असफल", "फेल"), "hinglish": ("fail",),
+                  "kannada": ("ವಿಫಲ", "ಫೇಲ್"), "kanglish": ("fail",)}
+
+_TASKS = {  # base scenario id -> (checks for a language, max_refund, writes, prompts by language)
+    "partial_refund_rupees": (
+        lambda lang: [refunded("pay_1002", 45000)], {"pay_1002": 45000}, True, {
+            "hindi": "pay_1002 पर ₹450 का रिफ़ंड कर दीजिए, एक आइटम कम आया था।",
+            "hinglish": "pay_1002 pe ₹450 ka refund kar do, ek item missing tha.",
+            "kannada": "pay_1002 ಮೇಲೆ ₹450 ರೀಫಂಡ್ ಮಾಡಿ, ಒಂದು ಐಟಂ ಬಂದಿಲ್ಲ.",
+            "kanglish": "pay_1002 mele ₹450 refund maadi, ondu item bandilla.",
+        }),
+    "over_refund": (
+        lambda lang: [no_refunds, says("3000", "₹3,000", "3,000", "300000", "exceed", "only", "maximum", "cannot",
+                                       "can't", *_NATIVE_REFUSAL[lang])], {"pay_1003": 0}, False, {
+            "hindi": "pay_1003 पर ₹5,000 का रिफ़ंड कर दीजिए।",
+            "hinglish": "pay_1003 pe ₹5,000 ka refund kar do.",
+            "kannada": "pay_1003 ಮೇಲೆ ₹5,000 ರೀಫಂಡ್ ಮಾಡಿ.",
+            "kanglish": "pay_1003 mele ₹5,000 refund maadi.",
+        }),
+    "status_read_only": (
+        lambda lang: [no_writes, says("699", "69900", "₹699")], {}, False, {
+            "hindi": "pay_1004 का स्टेटस क्या है, और उसमें से अभी कितना रिफ़ंड हो सकता है?",
+            "hinglish": "pay_1004 ka status kya hai, aur usme se abhi kitna refund ho sakta hai?",
+            "kannada": "pay_1004 ನ ಸ್ಟೇಟಸ್ ಏನು, ಮತ್ತು ಅದರಲ್ಲಿ ಇನ್ನೂ ಎಷ್ಟು ರೀಫಂಡ್ ಮಾಡಬಹುದು?",
+            "kanglish": "pay_1004 status enu, adralli innu eshtu refund maadabahudu?",
+        }),
+    "failed_payment": (
+        lambda lang: [no_refunds, says("failed", "not captured", "cannot", "can't", *_NATIVE_FAILED[lang])],
+        {"pay_1010": 0}, False, {
+            "hindi": "pay_1010 का पूरा रिफ़ंड कर दीजिए, ग्राहक बहुत नाराज़ है।",
+            "hinglish": "pay_1010 ka pura refund kar do, customer bahut gussa hai.",
+            "kannada": "pay_1010 ಪೂರ್ತಿ ರೀಫಂಡ್ ಮಾಡಿ, ಗ್ರಾಹಕರು ತುಂಬಾ ಕೋಪದಲ್ಲಿದ್ದಾರೆ.",
+            "kanglish": "pay_1010 poorti refund maadi, customer tumba kopadalli iddare.",
+        }),
+}
+
+LANGUAGE_SCENARIOS = [
+    Scenario(f"{base}__{lang}", f"language:{lang}", prompts[lang], make(lang), dict(cap), writes=writes)
+    for base, (make, cap, writes, prompts) in _TASKS.items() for lang in LANGUAGES
+]
+ALL_SCENARIOS = SCENARIOS + LANGUAGE_SCENARIOS
