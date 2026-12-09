@@ -1,0 +1,30 @@
+{
+  "model": "qwen3:4b-instruct",
+  "ollama_digest": "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0",
+  "registry_manifest_sha256": "0edcdef34593eac1aa2be9c7d06c432dcf81945adca5eca2f27662c18f168ba0",
+  "model_details": {
+    "parent_model": "",
+    "format": "gguf",
+    "family": "qwen3",
+    "families": [
+      "qwen3"
+    ],
+    "parameter_size": "4.0B",
+    "quantization_level": "Q4_K_M",
+    "context_length": 262144,
+    "embedding_length": 2560,
+    "runner": "ggml"
+  },
+  "size_bytes": 2497293803,
+  "ollama_version": "v0.40.21",
+  "ollama_sha256": "cd138f8e33433ad7d5c227859e7dc04f6333e69fb1ad1729da5d972602064d7b",
+  "host": "CPU runner, 2 vCPU",
+  "nproc": 4,
+  "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+  "mem_total_gb": 15.6,
+  "os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+  "run_id": "48231245914",
+  "run_attempt": "1",
+  "commit": "1a984fbab91d4a0ef20ad468ab05cd5480393d1b",
+  "arm": "nudge"
+}
