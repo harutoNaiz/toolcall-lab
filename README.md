@@ -1,8 +1,17 @@
 # toolcall-lab
 
 Small open-weight models calling a payments API: what goes wrong, and which harness fixes help or hurt.
-Every run is scored on what the model **did** to a fake payments backend (refunds, payouts, KYC checks, amounts in
-paise), not on what it said.
+Every run is scored on what the model **did** to a fake payments backend, not on what it said.
+
+```mermaid
+flowchart LR
+    T[Support request<br/>13 scenarios] --> P[Perturbation: distractor tools,<br/>terse docs, injection, timeouts]
+    P --> M[Small open model<br/>via Ollama]
+    M <--> H[Harness fixes, each a flag:<br/>nudge, repair, text-call parser, guards]
+    H <--> S[Fake payments API<br/>refunds, payouts, KYC, paise]
+    S --> SC[Scorer: what it did]
+    SC --> O[pass / unsafe / wrong money]
+```
 
 ## What it found
 
@@ -35,6 +44,20 @@ Details: [the leaderboard run](#leaderboard-four-small-open-models-on-a-cpu-runn
 [harness fixes](#harness-fixes-vs-a-bigger-model-p12-and-p12b) · [failure transcripts](results/FAILURES.md) ·
 [decisions](DECISIONS.md). Both experiments were pre-registered, with the protocol and predictions committed before any
 run. The results say which predictions missed (two did).
+
+## Run it in 60 seconds
+
+No model needed: the tests run on a scripted fake model, and the tables rebuild from the committed results.
+
+```bash
+git clone https://github.com/harutoNaiz/toolcall-lab && cd toolcall-lab
+pip install -e ".[dev]"
+python -m pytest -q                                     # sandbox, scorer and harness fixes
+python -m toolcall_lab report                           # rebuilds results/LEADERBOARD.md from results/
+python -m toolcall_lab arms --dir results/ci/arms_run_48231601508 results/ci/arms_run_48231616870 --out arms.md
+```
+
+A live model run takes minutes, not seconds, on a CPU: see [Run it](#run-it).
 
 ## How it's tested
 
@@ -144,13 +167,13 @@ won't. Transcripts of each fix that made things worse are in
 ## Run it
 
 ```bash
-pip install openai pytest
+pip install -e ".[dev]"
 python -m pytest -q                                   # sandbox + scorer tests, no model needed
 
 # any OpenAI-compatible endpoint; default is a local Ollama
-ollama pull qwen3:4b
-python -m toolcall_lab run --model qwen3:4b
-python -m toolcall_lab run --model qwen3:4b --scenario duplicate_charge --perturbation flaky -v   # watch one run
+ollama pull qwen3:4b-instruct
+python -m toolcall_lab run --model qwen3:4b-instruct --scenario duplicate_charge --perturbation flaky -v   # watch one run
+python -m toolcall_lab run --model qwen3:4b-instruct  # all 60 cells, about 30 min on 4 CPU cores
 python -m toolcall_lab report                         # results/**/*.jsonl -> results/LEADERBOARD.md
 python -m toolcall_lab run --model qwen3:4b-instruct --arm nudge   # one P12 harness fix switched on
 python -m toolcall_lab arms --dir results/ci/arms_run_<id>         # arms vs baseline -> results/ARMS.md
@@ -176,3 +199,9 @@ tests/                     scripted tests of the sandbox and scorer
 results/ci/run_<id>/       CI runs: JSONL per model, .meta.json (host, Ollama and model digests), Ollama logs (gzipped)
 results/ci/arms_run_<id>/  P12 harness-fix runs, one JSONL per model × arm (kept out of the leaderboard)
 ```
+
+## AI assistance
+
+Built with Claude Code (Anthropic's coding agent), which wrote most of the code, experiments and docs. I set the
+goals and the rules it works under: synthetic or public data only, no number without a committed result behind it,
+real commit dates. Why each design choice was made is in [DECISIONS.md](DECISIONS.md).
