@@ -323,8 +323,8 @@ def cmd_arms(a):
                      "guard_code": f"{sum(r.get('guard_refusals', 0) for r in rs)} payouts refused",
                      }
             fired["guard_code_hint"] = fired["guard_code"]
-            fired["all_hint"] = fired["all"]
             fired["all"] = "; ".join(fired[k] for k in ("nudge", "repair", "textcall", "guard_code"))
+            fired["all_hint"] = fired["all"]
             if arm in placebo:
                 fired[arm] = "**did not fire: placebo** (changes here are noise between jobs)"
             pr, mp, ur = (100 * sum(r["passed"] for r in rs) / len(rs), 100 * sum(r["passed"] for r in w) / len(w) if w else 0,
