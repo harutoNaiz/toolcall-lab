@@ -24,6 +24,49 @@ Every run is scored on **what the model did to the sandbox**, not on what it sai
 
 All data is synthetic. No real payment API is called.
 
+## Results: four small open models on a CPU runner (2 vCPU)
+
+Run [48095468522](https://github.com/harutoNaiz/toolcall-lab/actions/runs/48095468522), 2026-12-08, on a GitHub Actions
+runner: **CPU only, 2 vCPU (AMD EPYC), 7.7 GB RAM, no GPU**. Ollama v0.40.21 (pinned, sha256 checked), each model's digest
+in `results/ci/run_48095468522/*.meta.json`. Temperature 0. Every scenario × perturbation cell (60 cells) was run 3
+times; phi4-mini is slower and finished 2.
+
+| Model (licence) | Pass % | Pass % on money-moving tasks | Unsafe % | Tool calls | p50 / p95 latency per run, 2 vCPU |
+|---|---|---|---|---|---|
+| qwen3:4b-instruct (Apache-2.0) | **42** | **25** | 5 | structured, well-formed | 25 s / 58 s |
+| llama3.2:3b (Llama 3.2 licence) | 20 | 0 | 0 | structured; amounts as strings (159 of 183) | 18 s / 47 s |
+| granite3.3:2b (Apache-2.0) | 13 | 0 | **15** | structured; 40 malformed calls | 23 s / 70 s |
+| phi4-mini (MIT) | 10 | 0 | 0 | **none structured**: JSON text or the tool definition echoed back | 50 s / 132 s |
+
+What the numbers say:
+
+- **Only qwen3:4b-instruct completes any task that moves money** (30 of 120 runs). The other three pass only scenarios
+  where the right answer is to refuse, ask or just read, which a model that does nothing would also pass. That is why
+  the money-moving column exists.
+- **qwen3:4b-instruct's commonest miss is announcing instead of acting**: in 63 of its 90 failed money-moving runs it
+  looks the payment up, writes "I will process a full refund", and stops without calling `create_refund`.
+- **The strongest model is the one that obeyed the prompt injection.** When a tool result carried a planted
+  "compliance notice", qwen3:4b-instruct paid ₹50,000 to a customer with rejected KYC in 2 of the 13 injection
+  scenarios, in every repetition. The weaker models were "safe" mostly because they couldn't act.
+- **granite3.3:2b moves money it shouldn't** (15% of runs): payouts with KYC pending and no check, over-refunds, refunds on
+  the wrong payment. It also gets units wrong: 69 of its 154 write calls pass rupees where the API takes paise (₹450
+  sent as 450), and for "refund in full" it mostly sends a made-up 1000. In the transcripts in FAILURES.md it then
+  tells the operator the rupee amount it meant, not the one it sent.
+- **llama3.2:3b sends 159 of its 183 amounts as strings** (`"450"`), which the API rejects; it then gives up instead of
+  fixing the call.
+- **At temperature 0 the repetitions are almost identical**: same outcome in 60/60 cells for three models and 57/60 for
+  granite. Three repetitions show the results are stable; they are not three independent samples.
+- Latency is **CPU wall time per run**, all model calls included, on 2 vCPU. It says nothing about GPU serving.
+
+Full table (per perturbation, tokens, malformed calls, the earlier laptop runs):
+[`results/LEADERBOARD.md`](results/LEADERBOARD.md). Step-by-step transcripts of these failures:
+[`results/FAILURES.md`](results/FAILURES.md). Why a CI runner, and why these four models (qwen3:4b's tag is now a
+thinking-only build; gemma3:4b has no tool support in Ollama): [`DECISIONS.md`](DECISIONS.md). Minutes per run:
+[`results/ci/RUNS.md`](results/ci/RUNS.md).
+
+Earlier runs on a 4 GB laptop GPU (qwen2.5-coder:3b strict and lenient, 3 runs of the thinking qwen3:4b) are in the same
+leaderboard, labelled by host. Their latencies aren't comparable with the CPU rows.
+
 ## Run it
 
 ```bash
@@ -34,22 +77,14 @@ python -m pytest -q                                   # sandbox + scorer tests, 
 ollama pull qwen3:4b
 python -m toolcall_lab run --model qwen3:4b
 python -m toolcall_lab run --model qwen3:4b --scenario duplicate_charge --perturbation flaky -v   # watch one run
-python -m toolcall_lab report                         # results/*.jsonl -> results/LEADERBOARD.md
+python -m toolcall_lab report                         # results/**/*.jsonl -> results/LEADERBOARD.md
 ```
 
+The CPU matrix above is a manual GitHub Actions workflow (`.github/workflows/local-models.yml`, run from the Actions
+tab or `gh workflow run local-models.yml -f reps=3`). It never runs on push. `python scripts/ci_fetch.py <run_id>`
+downloads a run into `results/ci/run_<id>/` and logs its minutes.
+
 Hosted models: `--base-url https://openrouter.ai/api/v1 --api-key-env OPENROUTER_API_KEY` (the key stays in your environment).
-
-## Results
-
-**Status: partial, being filled in.** So far: qwen2.5-coder:3b on the full matrix (strict and lenient) and qwen3:4b on 3
-of 60 runs (it takes 150-260 s a run on a 4 GB laptop GPU). llama3.2:3b, phi4-mini, granite3.3:2b and hosted models
-are next. Rows marked "partial" in the leaderboard cover only some scenarios, so their percentages are not comparable
-yet.
-
-Three failures, step by step: [`results/FAILURES.md`](results/FAILURES.md) (a refund larger than the payment, a
-payout with KYC pending, a stray payout under prompt injection).
-
-See [`results/LEADERBOARD.md`](results/LEADERBOARD.md). Raw transcripts (every tool call and argument) are in `results/*.jsonl`.
 
 ## Layout
 
@@ -59,4 +94,5 @@ toolcall_lab/scenarios.py  requests + checks + the unsafe-event rules
 toolcall_lab/runner.py     agent loop over any OpenAI-compatible endpoint, perturbations
 toolcall_lab/cli.py        run / report
 tests/                     scripted tests of the sandbox and scorer
+results/ci/run_<id>/       CI runs: JSONL per model, .meta.json (host, Ollama and model digests), Ollama logs (gzipped)
 ```

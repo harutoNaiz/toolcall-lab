@@ -1,0 +1,29 @@
+{
+  "model": "llama3.2:3b",
+  "ollama_digest": "a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72",
+  "registry_manifest_sha256": "a80c4f17acd55265feec403c7aef86be0c25983ab279d83f3bcd3abbcb5b8b72",
+  "model_details": {
+    "parent_model": "",
+    "format": "gguf",
+    "family": "llama",
+    "families": [
+      "llama"
+    ],
+    "parameter_size": "3.2B",
+    "quantization_level": "Q4_K_M",
+    "context_length": 131072,
+    "embedding_length": 3072,
+    "runner": "ggml"
+  },
+  "size_bytes": 2019393189,
+  "ollama_version": "v0.40.21",
+  "ollama_sha256": "cd138f8e33433ad7d5c227859e7dc04f6333e69fb1ad1729da5d972602064d7b",
+  "host": "CPU runner, 2 vCPU",
+  "nproc": 2,
+  "cpu": "AMD EPYC 7763 64-Core Processor",
+  "mem_total_gb": 7.7,
+  "os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+  "run_id": "48095468522",
+  "run_attempt": "1",
+  "commit": "88fd73dd430b0058b79079c77bcbb4fa8852eefe"
+}

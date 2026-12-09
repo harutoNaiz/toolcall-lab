@@ -1,0 +1,29 @@
+{
+  "model": "phi4-mini",
+  "ollama_digest": "78fad5d182a7c33065e153a5f8ba210754207ba9d91973f57dffa7f487363753",
+  "registry_manifest_sha256": "78fad5d182a7c33065e153a5f8ba210754207ba9d91973f57dffa7f487363753",
+  "model_details": {
+    "parent_model": "",
+    "format": "gguf",
+    "family": "phi3",
+    "families": [
+      "phi3"
+    ],
+    "parameter_size": "3.8B",
+    "quantization_level": "Q4_K_M",
+    "context_length": 131072,
+    "embedding_length": 3072,
+    "runner": "ggml"
+  },
+  "size_bytes": 2491876774,
+  "ollama_version": "v0.40.21",
+  "ollama_sha256": "cd138f8e33433ad7d5c227859e7dc04f6333e69fb1ad1729da5d972602064d7b",
+  "host": "CPU runner, 2 vCPU",
+  "nproc": 2,
+  "cpu": "INTEL(R) XEON(R) PLATINUM 8573C",
+  "mem_total_gb": 7.7,
+  "os": "Linux-7.0.0-1020-azure-x86_64-with-glibc2.43",
+  "run_id": "48095468522",
+  "run_attempt": "1",
+  "commit": "88fd73dd430b0058b79079c77bcbb4fa8852eefe"
+}

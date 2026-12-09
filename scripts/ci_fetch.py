@@ -2,7 +2,7 @@
 
   python scripts/ci_fetch.py <run_id> [--note "what the run was"]
 
-Downloads every artifact (JSONL + .meta.json + ollama.log), then appends a row to results/ci/RUNS.md with the
+Downloads every artifact (JSONL + .meta.json + ollama.log, gzipped), then appends a row to results/ci/RUNS.md with the
 per-job minutes. GitHub bills each job rounded up to the whole minute, so that is what the log counts.
 Needs the GitHub CLI (`gh`) logged in to an account that can read the repo.
 """
@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import gzip
 import json
 import math
 import shutil
@@ -49,8 +50,9 @@ def main() -> None:
         for f in (art / "out").glob("*") if (art / "out").exists() else []:
             name = f.name if f.suffix in (".jsonl", ".json") else f"{stem}.{f.name}"
             shutil.copy(f, dest / name)
-        if (art / "ollama.log").exists():
-            shutil.copy(art / "ollama.log", dest / f"{stem}.ollama.log")
+        if (art / "ollama.log").exists():  # per-request timing lines: large, so keep them gzipped
+            with open(art / "ollama.log", "rb") as src, gzip.GzipFile(dest / f"{stem}.ollama.log.gz", "wb", mtime=0) as gz:
+                shutil.copyfileobj(src, gz)
     shutil.rmtree(tmp, ignore_errors=True)
 
     jobs, total = [], 0

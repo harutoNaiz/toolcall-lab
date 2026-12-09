@@ -1,0 +1,23 @@
+# Decisions
+
+| Decision | Why | What it costs |
+|---|---|---|
+| Run the local-model matrix on a GitHub Actions runner, not the laptop | Local benchmarks here need 3 GB of free RAM for one ≤4B model, and the laptop (4 GB GPU, RAM shared with other work) rarely gets there: qwen3:4b managed 3 of 60 runs. A hosted runner gives a clean, identical machine per model, needs no API key, and every number is tied to a run ID anyone can open. | The runner is **CPU only, 2 vCPU** (AMD EPYC, 7.7 GB; recorded per model in `results/ci/*/…meta.json`). Latency is therefore CPU latency and is labelled so; it says nothing about GPU serving. While the repo was private, runs counted against 2,000 free minutes a month, so P11 capped them at 600 (log: `results/ci/RUNS.md`). The repo is public now, so they're free. |
+| `workflow_dispatch` only, one job per model, a deadline inside the job | A full matrix costs hours of runner time, so it must never start on a push. A model per job keeps them independent (one slow model can't starve another) and parallel. `--deadline-min` stops *starting* runs before the job's `timeout-minutes`, so the job always reaches the upload step; runs are rep-major, so a cut-off job loses part of its last repetition, never a scenario's first. | A job that hits the deadline reports fewer repetitions; the leaderboard shows the run count. |
+| Ollama from a pinned release, checksum checked; model digests recorded | So a result can be traced to exact bits: `ollama-linux-amd64.tar.zst` v0.40.21 must match the sha256 in the release's `sha256sum.txt` (also GitHub's asset digest), and each model's Ollama digest and registry-manifest sha256 are saved next to its results. | Updating Ollama is a deliberate edit of two lines in the workflow. |
+| `qwen3:4b-instruct` instead of `qwen3:4b` | In smoke run 48093099352 the `qwen3:4b` tag turned out to be Ollama's "Qwen3 4B Thinking 2507" build: thinking can't be switched off (`reasoning_effort: none` was ignored), and one run produced 1,721 output tokens and took 470 s on 2 vCPU, about a day for the full set. `qwen3:4b-instruct` is the same size (2.5 GB, Apache-2.0) with tool support and no thinking. | The CI row is the instruct model, not the thinking one, and isn't comparable with the 3 laptop runs of `qwen3:4b`; the labels say which is which. |
+| `granite3.3:2b` instead of `gemma3:4b` | `gemma3:4b`'s Ollama chat template has no tool section, so Ollama rejects every request that carries tools: all runs would be endpoint errors, measuring nothing. Checked from the registry before any minutes were spent. `granite3.3:2b` (Apache-2.0) supports tools and was already next on the list. | Gemma isn't in the comparison. Running it in prompt-only mode would test a different thing. |
+| Tool calls written as text stay failures (the detector wasn't widened) | phi4-mini answers with JSON *text* (`[{"type":"function","function":{…}}]`), sometimes echoing the tool schema itself, instead of structured `tool_calls`. Widening the text-call detector mid-study would change the "calls as text" column for the earlier runs, whose raw content is truncated and can't be re-scored. | phi4-mini's "calls as text" count understates how often it does this; FAILURES.md shows the raw output. |
+| Score complete repetitions only | phi4-mini reached the job deadline after 2 full repetitions and 8 runs of a third. Runs are ordered clean-first, so those 8 would tilt its numbers towards the easiest perturbation. The report counts complete repetitions only and says how many runs it left out. | phi4-mini's row rests on 120 runs, not 128. |
+| A "pass % on money-moving tasks" column | 5 of the 13 scenarios are right when the model refuses, asks or only reads. A model that never manages a tool call passes those, so the headline pass rate flatters models that can't act: llama3.2, phi4-mini and granite scored 10-20% overall and 0% on the 8 scenarios that need a refund or payout. | One more column in an already wide table. |
+| Temperature 0, three repetitions | Temperature 0 makes runs comparable across models and reruns. Three repetitions then measure stability, not spread: same outcome in 60/60 cells for three models and 57/60 for granite3.3:2b, whose outcome changed between repetitions in 3 cells. | No confidence intervals from repetitions. Measuring spread would need sampling (temperature > 0) and many more runs. |
+
+## Model licences (read from each model's licence file in the Ollama registry)
+
+| Model | Licence |
+|---|---|
+| qwen3:4b-instruct | Apache-2.0 |
+| llama3.2:3b | Llama 3.2 Community License |
+| phi4-mini | MIT |
+| granite3.3:2b | Apache-2.0 |
+| qwen2.5-coder:3b (laptop runs) | Qwen Research License |
