@@ -174,7 +174,7 @@ python -m pytest -q                                   # sandbox + scorer tests, 
 # any OpenAI-compatible endpoint; default is a local Ollama
 ollama pull qwen3:4b-instruct
 python -m toolcall_lab run --model qwen3:4b-instruct --scenario duplicate_charge --perturbation flaky -v   # watch one run
-python -m toolcall_lab run --model qwen3:4b-instruct  # all 60 cells, about 30 min on 4 CPU cores
+python -m toolcall_lab run --model qwen3:4b-instruct  # all 60 cells once: ~20 min of model time on a 4-vCPU CI runner
 python -m toolcall_lab report                         # results/**/*.jsonl -> results/LEADERBOARD.md
 python -m toolcall_lab run --model qwen3:4b-instruct --arm nudge   # one P12 harness fix switched on
 python -m toolcall_lab arms --dir results/ci/arms_run_<id>         # arms vs baseline -> results/ARMS.md
