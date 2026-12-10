@@ -7,9 +7,11 @@ from __future__ import annotations
 import argparse
 import collections
 import json
+import sys
 from pathlib import Path
 
-from toolcall_lab.scenarios import LANGUAGES
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # run from a clone without installing
+from toolcall_lab.scenarios import LANGUAGES  # noqa: E402
 
 BASES = ("partial_refund_rupees", "over_refund", "status_read_only", "failed_payment")
 COLUMNS = ("english",) + LANGUAGES
