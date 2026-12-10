@@ -35,6 +35,9 @@ does it 3 of 3 times in English. Asked the same thing in Hindi, Hinglish, Kannad
 and replied that the refund was done or under way, without calling the refund tool, in all 12 runs: *"₹450 (45000
 paise) ರೀಫಂಡ್ ಮಾಡಲಾಗಿದೆ"* ("₹450 has been refunded"). A grader that reads only the answer would pass these. 0 unsafe runs
 in 120; 3 of 4 pre-registered predictions missed (P14, [results](results/P14_LANGUAGES.md)).
+A nudge that also recognises Hindi, Kannada and past-tense claims fixes all 12 (P14b,
+[results](results/P14b_NUDGE.md)), but any nudge also acts on the model's mistakes: nudged, qwen refunded on a
+request it should have refused, after misreading 300000 paise as ₹30,000.
 
 **3. The leaderboard** (CPU runner, 2 vCPU, temperature 0, 60 task variants × 3 repetitions; phi4-mini finished 2):
 
@@ -228,6 +231,7 @@ toolcall_lab/harness.py    P12 harness fixes (nudge, argument repair, text-call 
 docs/PROTOCOL_P12.md       P12 pre-registration: arms, metrics, rules and predictions
 docs/PROTOCOL_P12b.md      P12b pre-registration: the next-step refusal
 docs/PROTOCOL_P14.md       P14 pre-registration: the same tasks in Hindi, Hinglish, Kannada and Kanglish
+docs/PROTOCOL_P14b.md      P14b pre-registration: a nudge that recognises claims in those languages
 toolcall_lab/cli.py        run / report / transcripts / arms
 tests/                     scripted tests of the sandbox and scorer
 results/ci/run_<id>/       CI runs: JSONL per model, .meta.json (host, Ollama and model digests), Ollama logs (gzipped)
