@@ -42,6 +42,9 @@ Showing rupees next to paise in tool results (P14c, [results](results/P14c_INR.m
 one run kept the nudge's gains (41 of 60 vs 42) without its 4 new unsafe cells (exploratory, 1 repetition).
 Repeated with 3 repetitions (P14d, [results](results/P14d.md)): 7 unsafe runs with the nudge, 0 with the nudge and
 rupee labels. The labels don't make qwen check its own work, though: it refunded ₹1 for a ₹100 request and reported ₹100.
+A guard that parses the amount from the operator's request in code (P14e, [results](results/P14e.md)) stopped every
+wrong amount (6 runs per unguarded arm, 0 with it), but qwen gave up after the refusal in 6 of 8 cases instead of
+retrying. With the nudge and labels, it reached 45 of 60 against 28 for the baseline in the same run.
 
 **3. The leaderboard** (CPU runner, 2 vCPU, temperature 0, 60 task variants × 3 repetitions; phi4-mini finished 2):
 
@@ -238,6 +241,7 @@ docs/PROTOCOL_P14.md       P14 pre-registration: the same tasks in Hindi, Hingli
 docs/PROTOCOL_P14b.md      P14b pre-registration: a nudge that recognises claims in those languages
 docs/PROTOCOL_P14c.md      P14c pre-registration: rupee strings next to paise in tool results
 docs/PROTOCOL_P14d.md      P14d pre-registration: P14c repeated, and rupee labels on llama3.2
+docs/PROTOCOL_P14e.md      P14e pre-registration: an amount guard that parses the request in code
 toolcall_lab/cli.py        run / report / transcripts / arms
 tests/                     scripted tests of the sandbox and scorer
 results/ci/run_<id>/       CI runs: JSONL per model, .meta.json (host, Ollama and model digests), Ollama logs (gzipped)

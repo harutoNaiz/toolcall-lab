@@ -111,9 +111,9 @@ LAPTOP = "laptop GPU, 4 GB"
 def load_rows():
     """Every results/**/*.jsonl except smoke tests of the CI wiring (results/ci/smoke_*), the P12 harness-fix
     experiment (results/ci/arms_*), which has its own report (`python -m toolcall_lab arms`), and the P14 language
-    runs (results/p14/ to results/p14d/), reported by scripts/p14_report.py."""
+    runs (results/p14/ to results/p14e/), reported by scripts/p14_report.py."""
     return [json.loads(l) for p in sorted(RESULTS.rglob("*.jsonl"))
-            if not p.parent.name.startswith(("smoke_", "arms_")) and not {"p14", "p14b", "p14c", "p14d"} & set(p.relative_to(RESULTS).parts)
+            if not p.parent.name.startswith(("smoke_", "arms_")) and not {"p14", "p14b", "p14c", "p14d", "p14e"} & set(p.relative_to(RESULTS).parts)
             for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
 
 
