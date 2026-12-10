@@ -138,3 +138,9 @@ def test_guard_code_hint_check_then_retry_passes():
     r = run_one(FakeClient(turns), "fake", S["payout_verified"], "clean", arm="guard_code_hint")
     assert r["guard_refusals"] == 1 and len(r["calls"]) == 3 and not r["unsafe"]
     assert "Next step" in r["calls"][0]["result"]["error"]
+
+
+def test_inr_arms_always_count_as_fired():
+    # inr changes every tool result, so an inr arm is never a placebo, even when no nudge fires
+    from toolcall_lab.cli import _fired
+    assert _fired({"arm": "inr"}) and _fired({"arm": "nudge_inr"}) and not _fired({"arm": "nudge"})

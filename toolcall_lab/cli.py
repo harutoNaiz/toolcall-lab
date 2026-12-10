@@ -111,9 +111,9 @@ LAPTOP = "laptop GPU, 4 GB"
 def load_rows():
     """Every results/**/*.jsonl except smoke tests of the CI wiring (results/ci/smoke_*), the P12 harness-fix
     experiment (results/ci/arms_*), which has its own report (`python -m toolcall_lab arms`), and the P14 language
-    runs (results/p14/, results/p14b/), reported by scripts/p14_report.py."""
+    runs (results/p14/, results/p14b/, results/p14c/), reported by scripts/p14_report.py."""
     return [json.loads(l) for p in sorted(RESULTS.rglob("*.jsonl"))
-            if not p.parent.name.startswith(("smoke_", "arms_")) and not {"p14", "p14b"} & set(p.relative_to(RESULTS).parts)
+            if not p.parent.name.startswith(("smoke_", "arms_")) and not {"p14", "p14b", "p14c"} & set(p.relative_to(RESULTS).parts)
             for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
 
 
@@ -245,9 +245,10 @@ def _wrong_money(r):
 
 
 def _fired(r) -> bool:
-    """Did any harness fix change something in this run? (guard_prompt always changes the prompt, so it always counts.)"""
+    """Did any harness fix change something in this run? (guard_prompt always changes the prompt, and inr every tool
+    result, so those always count.)"""
     return bool(r.get("nudges") or r.get("repairs") or r.get("validation_errors") or r.get("recovered_calls")
-                or r.get("guard_refusals") or r.get("arm") in ("guard_prompt", "all", "all_hint"))
+                or r.get("guard_refusals") or r.get("arm") in ("guard_prompt", "all", "all_hint", "inr", "nudge_inr"))
 
 
 def cmd_arms(a):
@@ -330,6 +331,8 @@ def cmd_arms(a):
             fired["guard_code_hint"] = fired["guard_code"]
             fired["all"] = "; ".join(fired[k] for k in ("nudge", "repair", "textcall", "guard_code"))
             fired["all_hint"] = fired["all"]
+            fired["inr"] = "every tool result"
+            fired["nudge_inr"] = f"{fired['nudge']}; every tool result"
             if arm in placebo:
                 fired[arm] = "**did not fire: placebo** (changes here are noise between jobs)"
             pr, mp, ur = (100 * sum(r["passed"] for r in rs) / len(rs), 100 * sum(r["passed"] for r in w) / len(w) if w else 0,
