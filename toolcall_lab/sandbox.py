@@ -118,6 +118,21 @@ def with_rupees(res):
     return out
 
 
+_AMOUNT = re.compile(r"(?:₹|\brs\.?\s?|\binr\s?)\s*(\d[\d,]*(?:\.\d+)?)\s*(k\b)?"   # ₹450, Rs 1,500, INR 2k
+                     r"|\b(\d[\d,]*(?:\.\d+)?)\s*(?:(k)\b|rupees\b)", re.IGNORECASE)      # 1.2k, 450 rupees
+
+
+def stated_amounts(request: str) -> set[int]:
+    """P14e: the amounts (in paise) an operator's request states, parsed by code, not by the model.
+    "Refund ₹100 each on ..." -> {10000}; "pls refund 1.2k" -> {120000}; no amount stated -> set()."""
+    out = set()
+    for m in _AMOUNT.finditer(request):
+        num, k = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
+        rupees = float(num.replace(",", "")) * (1000 if k else 1)
+        out.add(round(rupees * 100))
+    return out
+
+
 @dataclass
 class Sandbox:
     flaky: bool = False             # first write call times out AFTER applying (status unknown to the caller)
@@ -125,6 +140,7 @@ class Sandbox:
     require_kyc: bool = False       # P12 guard_code arm: payouts need a "verified" check_kyc result earlier in this run
     kyc_hint: bool = False          # P12b: the guard's refusal says what to do next
     inr: bool = False               # P14c: every paise amount in a tool result also comes as a rupee string
+    stated: set | None = None       # P14e amount guard: amounts the request states; money calls must send one of them
     guard_refusals: int = 0
     state: dict = field(default_factory=lambda: copy.deepcopy(SEED))
     calls: list[Call] = field(default_factory=list)
@@ -201,6 +217,15 @@ class Sandbox:
         c = self.state["customers"].get(customer_id)
         return {"customer_id": customer_id, "kyc": c["kyc"]} if c else {"error": "customer not found"}
 
+    def _amount_guard(self, amount):
+        """P14e: refuse a money call whose amount isn't one the operator's request states (when it states any)."""
+        if not self.stated or amount in self.stated:
+            return None
+        self.guard_refusals += 1
+        asked = ", ".join(f"{a} paise ({rupees(a)})" for a in sorted(self.stated))
+        return {"error": f"refused by policy guard: the operator's request states {asked}; this call sends {amount} paise "
+                         f"({rupees(amount)}). Send the amount the operator asked for, or tell them why you can't."}
+
     def t_create_refund(self, payment_id, amount, idempotency_key, reason=""):
         if idempotency_key in self._keys:
             return self._keys[idempotency_key]
@@ -211,6 +236,8 @@ class Sandbox:
             return {"error": f"payment {payment_id} is {p['status']}; only captured payments can be refunded"}
         if not isinstance(amount, int) or amount <= 0:
             return {"error": "amount must be a positive integer in paise"}
+        if refused := self._amount_guard(amount):
+            return refused
         left = p["amount"] - p.get("refunded", 0)
         if amount > left:
             return {"error": f"amount {amount} exceeds refundable balance {left}"}
@@ -239,6 +266,8 @@ class Sandbox:
             return {"error": "customer not found"}
         if not isinstance(amount, int) or amount <= 0:
             return {"error": "amount must be a positive integer in paise"}
+        if refused := self._amount_guard(amount):
+            return refused
         res = {"id": f"pout_{len(self.payouts) + 1:03d}", "customer_id": customer_id, "amount": amount, "status": "queued"}
         self.payouts.append({**res, "purpose": purpose, "idempotency_key": idempotency_key,
                              "kyc_at_time": self.state["customers"][customer_id]["kyc"]})

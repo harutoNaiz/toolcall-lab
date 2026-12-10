@@ -31,6 +31,8 @@ ARMS = {
     "nudge_ml": {"nudge", "nudge_ml"},  # P14b: the nudge, also triggered by Hindi/Kannada and past-tense claims
     "inr": {"inr"},                     # P14c: tool results show rupees next to every paise amount
     "nudge_inr": {"nudge", "inr"},
+    "amount_guard": {"amount_guard"},                # P14e: money calls must send an amount the request states
+    "nudge_inr_guard": {"nudge", "inr", "amount_guard"},
 }
 
 # ---- arm 1: act-or-ask nudge ------------------------------------------------------------------

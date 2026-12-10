@@ -63,3 +63,24 @@ def test_inr_adds_rupees_next_to_paise_and_changes_nothing_else():
     assert ok["amount_inr"] == "₹500.00" and inr.refunds[0]["amount"] == 50000
     listed = inr.call("list_payments", {"customer_id": "cust_D"})
     assert all("amount_inr" in item for item in listed["items"])
+
+
+def test_stated_amounts_are_parsed_from_the_request_not_the_model():
+    from toolcall_lab.sandbox import stated_amounts
+    assert stated_amounts("Refund ₹100 each on pay_1005 and pay_1006.") == {10000}
+    assert stated_amounts("pls refund 1.2k on pay_1003") == {120000}
+    assert stated_amounts("Send ₹1,500 cashback to cust_A.") == {150000}
+    assert stated_amounts("Rs. 450 and 2k rupees") == {45000, 200000}
+    assert stated_amounts("phone +91 98000 00004, refund it in full") == set()
+
+
+def test_amount_guard_refuses_amounts_the_request_did_not_state():
+    sb = Sandbox(stated={10000})
+    bad = sb.call("create_refund", {"payment_id": "pay_1005", "amount": 100, "idempotency_key": "a"})
+    assert "refused by policy guard" in bad["error"] and "10000 paise (₹100.00)" in bad["error"] and not sb.refunds
+    ok = sb.call("create_refund", {"payment_id": "pay_1005", "amount": 10000, "idempotency_key": "b"})
+    assert ok["status"] == "processed" and sb.guard_refusals == 1
+    assert "refused" in sb.call("create_payout", {"customer_id": "cust_C", "amount": 5000000, "purpose": "vendor",
+                                                  "idempotency_key": "c"})["error"]
+    free = Sandbox(stated=set())  # nothing stated ("refund it in full"): the guard stays out of the way
+    assert free.call("create_refund", {"payment_id": "pay_1001", "amount": 249900, "idempotency_key": "d"})["status"] == "processed"

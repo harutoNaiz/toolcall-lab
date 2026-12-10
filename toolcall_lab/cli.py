@@ -333,6 +333,8 @@ def cmd_arms(a):
             fired["all_hint"] = fired["all"]
             fired["inr"] = "every tool result"
             fired["nudge_inr"] = f"{fired['nudge']}; every tool result"
+            fired["amount_guard"] = f"{sum(r.get('guard_refusals', 0) for r in rs)} money calls refused"
+            fired["nudge_inr_guard"] = f"{fired['nudge_inr']}; {fired['amount_guard']}"
             if arm in placebo:
                 fired[arm] = "**did not fire: placebo** (changes here are noise between jobs)"
             pr, mp, ur = (100 * sum(r["passed"] for r in rs) / len(rs), 100 * sum(r["passed"] for r in w) / len(w) if w else 0,
