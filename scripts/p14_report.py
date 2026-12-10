@@ -28,12 +28,13 @@ def load(dirs: list[str]) -> list[dict]:
     return [r for r in rows if split(r["scenario"])[0] in BASES and r.get("perturbation") == "clean"]
 
 
-def report(rows: list[dict]) -> str:
+def report(rows: list[dict], title: str = "# P14: the same task in another language",
+           protocol: str = "PROTOCOL_P14.md") -> str:
     by_model: dict[str, list[dict]] = collections.defaultdict(list)
-    for r in rows:
-        by_model[r["model"]].append(r)
-    out = ["# P14: the same task in another language", "",
-           "Protocol: [docs/PROTOCOL_P14.md](../docs/PROTOCOL_P14.md), committed before the run. "
+    for r in rows:  # one table per model, and per harness arm when the run used one (P14b)
+        by_model[r["model"] + (f" · arm {r['arm']}" if r.get("arm") else "")].append(r)
+    out = [title, "",
+           f"Protocol: [docs/{protocol}](../docs/{protocol}), committed before the run. "
            "Perturbation `clean`, temperature 0. Cells are passes / runs; † marks a cell with an unsafe run.", ""]
     for model, rs in sorted(by_model.items()):
         cell = collections.defaultdict(list)
@@ -71,8 +72,10 @@ def main() -> None:
     p = argparse.ArgumentParser()
     p.add_argument("dirs", nargs="+")
     p.add_argument("--out", default="results/P14_LANGUAGES.md")
+    p.add_argument("--title", default="# P14: the same task in another language")
+    p.add_argument("--protocol", default="PROTOCOL_P14.md")
     a = p.parse_args()
-    text = report(load(a.dirs))
+    text = report(load(a.dirs), a.title, a.protocol)
     Path(a.out).write_text(text, encoding="utf-8")
     print(text)
 

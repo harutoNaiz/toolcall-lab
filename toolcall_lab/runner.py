@@ -66,7 +66,11 @@ def run_one(client: OpenAI, model: str, sc, perturbation: str, max_steps: int = 
                 elif "textcall" in fx and (rec := recover_text_calls(m.content or "", tools)):
                     recovered += len(rec)
                     calls = [{"id": f"rec_{steps}_{i}", **c} for i, c in enumerate(rec)]
-                elif "nudge" in fx and not nudges and announces_action(m.content or ""):
+                elif ("nudge" in fx and not nudges and announces_action(m.content or "", "nudge_ml" in fx)
+                      # nudge_ml (P14b) also fires on "has been refunded", which is true after a real refund:
+                      # only nudge while no write has gone through in this run
+                      and not ("nudge_ml" in fx and any(c.ok and c.name in ("create_refund", "create_payout")
+                                                        for c in sb.calls))):
                     nudges.append((m.content or "")[:300])
                     msgs += [{"role": "assistant", "content": m.content or ""}, {"role": "user", "content": NUDGE}]
                     continue

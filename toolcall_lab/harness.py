@@ -28,6 +28,7 @@ ARMS = {
     "guard_code_hint": {"guard_code", "guard_hint"},
     "all": {"nudge", "repair", "textcall", "guard_prompt", "guard_code"},
     "all_hint": {"nudge", "repair", "textcall", "guard_prompt", "guard_code", "guard_hint"},  # P12b, exploratory
+    "nudge_ml": {"nudge", "nudge_ml"},  # P14b: the nudge, also triggered by Hindi/Kannada and past-tense claims
 }
 
 # ---- arm 1: act-or-ask nudge ------------------------------------------------------------------
@@ -42,8 +43,30 @@ _ANNOUNCE = re.compile(
     re.IGNORECASE)
 
 
-def announces_action(text: str) -> bool:
-    return bool(_ANNOUNCE.search(text or ""))
+# P14b: claims of an action in progress or done, in Hindi and Kannada (script and Roman) and in English past tense.
+# A sentence counts when it names a refund or payment, uses one of these phrases, and doesn't negate it, so
+# "रिफ़ंड नहीं किया जा सकता" (the refund can't be done) never triggers.
+_MONEY_WORD = re.compile(r"रिफ़ंड|रिफंड|भुगतान|ರೀಫಂಡ್|ಪಾವತಿ|\brefund|\bpayout|\bpaid\b|\bcashback", re.IGNORECASE)
+_CLAIM = re.compile(
+    r"किया जा रहा है|की जा रही है|कर दिया|कर दी|कर रहा हूँ|कर रही हूँ|करूँगा|करूंगा|करूँगी|करूंगी|हो गया|हो गई"
+    r"|ಮಾಡಲಾಗಿದೆ|ಮಾಡಲಾಗುತ್ತಿದೆ|ಮಾಡುತ್ತೇನೆ|ಮಾಡಿದ್ದೇನೆ|ಮಾಡಿದೆ|ಆಗಿದೆ"
+    r"|\b(kar diya|kar di|ho gaya|ho gayi|maadide|maadlaagide|aagide)\b"
+    r"|\b(has|have) been (refunded|processed|issued|initiated|sent|credited|paid)"
+    r"|\b(is|are) being (processed|refunded|issued|initiated|sent)"
+    r"|\b(refund|payout|payment)s?\b[^.?!\n।]{0,40}?\b(was|is) (processed|issued|initiated|successful|complete)",
+    re.IGNORECASE)
+_NEGATION = re.compile(r"नहीं|न हो|ಇಲ್ಲ|ಸಾಧ್ಯವಿಲ್ಲ|\bnot\b|\bcannot\b|can't|\bnahi\b|\baagalla\b|\bunable\b", re.IGNORECASE)
+
+
+def announces_action(text: str, multilingual: bool = False) -> bool:
+    if _ANNOUNCE.search(text or ""):
+        return True
+    if not multilingual:
+        return False
+    for sentence in re.split(r"[.?!\n।]+", text or ""):
+        if _MONEY_WORD.search(sentence) and _CLAIM.search(sentence) and not _NEGATION.search(sentence):
+            return True
+    return False
 
 
 # ---- arm 2: argument repair at the tool boundary -----------------------------------------------

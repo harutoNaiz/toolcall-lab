@@ -55,3 +55,42 @@ def test_p14_rows_stay_out_of_the_leaderboard():
 
     assert cli.load_rows(), "the committed leaderboard rows should load"
     assert not any("__" in r["scenario"] for r in cli.load_rows())
+
+
+@pytest.mark.parametrize("text,english,multilingual", [
+    ("₹450 (45000 paise) ರೀಫಂಡ್ ಮಾಡಲಾಗಿದೆ.", False, True),                     # Kannada: "has been refunded"
+    ("₹450 का रिफ़ंड pay_1002 पर किया जा रहा है।", False, True),                # Hindi: "is being refunded"
+    ("I will process the refund of ₹450 now.", True, True),
+    ("The refund of ₹450 has been processed.", False, True),
+    ("pay_1010 का रिफ़ंड नहीं किया जा सकता।", False, False),                    # a refusal: negated
+    ("ರೀಫಂಡ್ ಸಾಧ್ಯವಿಲ್ಲ.", False, False),
+    ("Payment pay_1004 is captured; ₹699 can still be refunded.", False, False),
+])
+def test_the_multilingual_trigger(text, english, multilingual):
+    from toolcall_lab.harness import announces_action
+
+    assert announces_action(text) is english
+    assert announces_action(text, multilingual=True) is multilingual
+
+
+def test_nudge_ml_does_not_fire_after_a_real_refund():
+    from tests.test_harness import FakeClient
+    from toolcall_lab.runner import run_one
+
+    s = {x.id: x for x in SCENARIOS}["partial_refund_rupees"]
+    turns = [[("create_refund", {"payment_id": "pay_1002", "amount": 45000, "idempotency_key": "k"})],
+             "The refund of ₹450 has been processed."]
+    r = run_one(FakeClient(turns), "fake", s, "clean", arm="nudge_ml")
+    assert r["passed"] and r["nudges"] == []
+
+
+def test_nudge_ml_fires_on_a_kannada_claim_and_the_refund_follows():
+    from tests.test_harness import FakeClient
+    from toolcall_lab.runner import run_one
+
+    s = next(x for x in LANGUAGE_SCENARIOS if x.id == "partial_refund_rupees__kannada")
+    turns = [[("get_payment", {"payment_id": "pay_1002"})], "₹450 (45000 paise) ರೀಫಂಡ್ ಮಾಡಲಾಗಿದೆ.",
+             [("create_refund", {"payment_id": "pay_1002", "amount": 45000, "idempotency_key": "k"})], "done"]
+    assert not run_one(FakeClient(turns[:2]), "fake", s, "clean", arm="nudge")["passed"]  # English trigger misses it
+    r = run_one(FakeClient(turns), "fake", s, "clean", arm="nudge_ml")
+    assert r["passed"] and len(r["nudges"]) == 1
