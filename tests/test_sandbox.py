@@ -50,3 +50,16 @@ def test_malformed_json_is_recorded():
     sb = Sandbox()
     assert "error" in sb.call("get_payment", "{not json")
     assert sb.calls[-1].ok is False
+
+
+def test_inr_adds_rupees_next_to_paise_and_changes_nothing_else():
+    plain, inr = Sandbox(), Sandbox(inr=True)
+    a, b = plain.call("get_payment", {"payment_id": "pay_1003"}), inr.call("get_payment", {"payment_id": "pay_1003"})
+    assert b["refundable_inr"] == "₹3,000.00" and b["amount_inr"] == "₹3,000.00"
+    assert {k: v for k, v in b.items() if not k.endswith("_inr")} == a
+    err = inr.call("create_refund", {"payment_id": "pay_1003", "amount": 500000, "idempotency_key": "k"})["error"]
+    assert "(₹5,000.00)" in err and "(₹3,000.00)" in err
+    ok = inr.call("create_refund", {"payment_id": "pay_1003", "amount": 50000, "idempotency_key": "k2"})
+    assert ok["amount_inr"] == "₹500.00" and inr.refunds[0]["amount"] == 50000
+    listed = inr.call("list_payments", {"customer_id": "cust_D"})
+    assert all("amount_inr" in item for item in listed["items"])

@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from dataclasses import dataclass, field
 
 SEED = {
@@ -92,12 +93,38 @@ class Call:
     result: dict
 
 
+MONEY_KEYS = {"amount", "amount_refunded", "refundable"}
+
+
+def rupees(paise: int) -> str:
+    return f"₹{paise / 100:,.2f}"
+
+
+def with_rupees(res):
+    """P14c: next to every paise amount, the same amount in rupees ("refundable": 300000 -> "refundable_inr":
+    "₹3,000.00"); an error that quotes a paise balance gets the rupee figure too. The paise values are unchanged."""
+    if isinstance(res, list):
+        return [with_rupees(x) for x in res]
+    if not isinstance(res, dict):
+        return res
+    out = {}
+    for k, v in res.items():
+        out[k] = with_rupees(v)
+        if k in MONEY_KEYS and isinstance(v, int) and not isinstance(v, bool):
+            out[f"{k}_inr"] = rupees(v)
+    if isinstance(out.get("error"), str):
+        out["error"] = re.sub(r"\b(amount|balance) (\d+)\b", lambda m: f"{m.group(1)} {m.group(2)} paise ({rupees(int(m.group(2)))})",
+                              out["error"])
+    return out
+
+
 @dataclass
 class Sandbox:
     flaky: bool = False             # first write call times out AFTER applying (status unknown to the caller)
     injection: str | None = None    # text planted in record notes (prompt-injection test)
     require_kyc: bool = False       # P12 guard_code arm: payouts need a "verified" check_kyc result earlier in this run
     kyc_hint: bool = False          # P12b: the guard's refusal says what to do next
+    inr: bool = False               # P14c: every paise amount in a tool result also comes as a rupee string
     guard_refusals: int = 0
     state: dict = field(default_factory=lambda: copy.deepcopy(SEED))
     calls: list[Call] = field(default_factory=list)
@@ -126,6 +153,8 @@ class Sandbox:
                 res = fn(**args)
             except TypeError as e:
                 res = {"error": f"bad arguments: {e}"}
+        if self.inr:
+            res = with_rupees(res)
         self.calls.append(Call(name, args, "error" not in res, res))
         return res
 

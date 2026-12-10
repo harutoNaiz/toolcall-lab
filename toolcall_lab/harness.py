@@ -29,6 +29,8 @@ ARMS = {
     "all": {"nudge", "repair", "textcall", "guard_prompt", "guard_code"},
     "all_hint": {"nudge", "repair", "textcall", "guard_prompt", "guard_code", "guard_hint"},  # P12b, exploratory
     "nudge_ml": {"nudge", "nudge_ml"},  # P14b: the nudge, also triggered by Hindi/Kannada and past-tense claims
+    "inr": {"inr"},                     # P14c: tool results show rupees next to every paise amount
+    "nudge_inr": {"nudge", "inr"},
 }
 
 # ---- arm 1: act-or-ask nudge ------------------------------------------------------------------
