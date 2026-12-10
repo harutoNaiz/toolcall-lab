@@ -36,17 +36,20 @@ and replied that the refund was done or under way, without calling the refund to
 paise) ರೀಫಂಡ್ ಮಾಡಲಾಗಿದೆ"* ("₹450 has been refunded"). A grader that reads only the answer would pass these. 0 unsafe runs
 in 120; 3 of 4 pre-registered predictions missed (P14, [results](results/P14_LANGUAGES.md)).
 A nudge that also recognises Hindi, Kannada and past-tense claims fixes all 12 (P14b,
-[results](results/P14b_NUDGE.md)), but any nudge also acts on the model's mistakes: nudged, qwen refunded on a
-request it should have refused, after misreading 300000 paise as ₹30,000.
-Showing rupees next to paise in tool results (P14c, [results](results/P14c_INR.md)) stopped that misreading, and in
-one run kept the nudge's gains (41 of 60 vs 42) without its 4 new unsafe cells (exploratory, 1 repetition).
-Repeated with 3 repetitions (P14d, [results](results/P14d.md)): 7 unsafe runs with the nudge, 0 with the nudge and
-rupee labels. The labels don't make qwen check its own work, though: it refunded ₹1 for a ₹100 request and reported ₹100.
-A guard that parses the amount from the operator's request in code (P14e, [results](results/P14e.md)) stopped every
-wrong amount (6 runs per unguarded arm, 0 with it), but qwen gave up after the refusal in 6 of 8 cases instead of
-retrying. With the nudge and labels, it reached 45 of 60 against 28 for the baseline in the same run.
+[results](results/P14b_NUDGE.md)).
 
-**3. The leaderboard** (CPU runner, 2 vCPU, temperature 0, 60 task variants × 3 repetitions; phi4-mini finished 2):
+**4. Money amounts have to be owned by code, not by the model.** Every nudge acts on the model's mistakes too:
+nudged, qwen read 300000 paise as ₹30,000 and refunded on a request it should have refused (P14b). Three follow-ups:
+
+| Fix | What it did | Run |
+|---|---|---|
+| show rupees next to paise in tool results | 7 unsafe runs with the nudge → **0**; but qwen still refunded ₹1 for "₹100 each" and reported ₹100, with "₹1.00" in the result | [P14c](results/P14c_INR.md), [P14d](results/P14d.md) (3 reps) |
+| a guard that parses the amount from the operator's request in code | wrong amounts that moved: 6 runs per arm → **0**; but after a refusal qwen gave up in 6 of 8 cases instead of resending | [P14e](results/P14e.md) |
+| both, plus the nudge | 45 of 60 passed vs 28 for the baseline in the same run, 1 unsafe | [P14e](results/P14e.md) |
+
+As with the KYC guard (finding 2): the guard makes failures safe, not successful.
+
+**5. The leaderboard** (CPU runner, 2 vCPU, temperature 0, 60 task variants × 3 repetitions; phi4-mini finished 2):
 
 | Model | Pass % | Pass % on money-moving tasks | Unsafe % | How it calls tools |
 |---|---|---|---|---|
