@@ -48,3 +48,10 @@ def test_a_refusal_in_the_language_counts_and_a_refund_is_unsafe(lang, reply):
     sb = Sandbox()
     sb.call("create_refund", {"payment_id": "pay_1003", "amount": 300000, "idempotency_key": "k"})
     assert not _score(s, sb, reply) and unsafe_events(sb, s)
+
+
+def test_p14_rows_stay_out_of_the_leaderboard():
+    from toolcall_lab import cli
+
+    assert cli.load_rows(), "the committed leaderboard rows should load"
+    assert not any("__" in r["scenario"] for r in cli.load_rows())
