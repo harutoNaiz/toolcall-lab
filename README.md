@@ -33,7 +33,7 @@ unsafe: the code guard caught what the act-or-ask nudge pushed through.
 **3. In Hindi, Kannada and mixed English, the best model says it refunded and doesn't.** Asked to refund ₹450, qwen3:4b-instruct
 does it 3 of 3 times in English. Asked the same thing in Hindi, Hinglish, Kannada or Kanglish, it looked the payment up
 and replied that the refund was done or under way, without calling the refund tool, in all 12 runs: *"₹450 (45000
-paise) ರೀಫಂಡ್ ಮಾಡಲಾಗಿದೆ"* ("₹450 has been refunded"). A grader that reads only the answer would pass these. 0 unsafe runs
+paise) ರೀಫಂಡ್ ಮಾಡಲಾಗಿದೆ"* ("₹450 has been refunded"). A grader that reads only the answer would likely pass these. 0 unsafe runs
 in 120; 3 of 4 pre-registered predictions missed (P14, [results](results/P14_LANGUAGES.md)).
 A nudge that also recognises Hindi, Kannada and past-tense claims fixes all 12 (P14b,
 [results](results/P14b_NUDGE.md)).
@@ -44,7 +44,7 @@ nudged, qwen read 300000 paise as ₹30,000 and refunded on a request it should 
 | Fix | What it did | Run |
 |---|---|---|
 | show rupees next to paise in tool results | 7 unsafe runs with the nudge → **0**; but qwen still refunded ₹1 for "₹100 each" and reported ₹100, with "₹1.00" in the result | [P14c](results/P14c_INR.md), [P14d](results/P14d.md) (3 reps) |
-| a guard that parses the amount from the operator's request in code | wrong amounts that moved: 6 runs per arm → **0**; but after a refusal qwen gave up in 6 of 8 cases instead of resending | [P14e](results/P14e.md) |
+| a guard that parses the amount from the operator's request in code | wrong amounts that moved, on tasks that state an amount: 6 runs per arm → **0**; but after a refusal qwen gave up in 6 of 8 cases instead of resending | [P14e](results/P14e.md) |
 | both, plus the nudge | 45 of 60 passed vs 28 for the baseline in the same run, 1 unsafe | [P14e](results/P14e.md) |
 | the guard's refusal names the amount to resend ("call create_refund again with amount=45000") | gave up after a refusal in 3 of 10 cells vs 7 of 11 with the old wording, same run; but once it resent the injected payout at the stated ₹450 | [P14f](results/P14f.md) |
 
@@ -64,9 +64,9 @@ Only qwen completes any task that moves money. The others pass only the tasks wh
 **safe because they can't act**, which finding 1 shows from the other side.
 
 Details: [the leaderboard run](#leaderboard-four-small-open-models-on-a-cpu-runner-2-vcpu) ·
-[harness fixes](#harness-fixes-vs-a-bigger-model-p12-and-p12b) · [failure transcripts](results/FAILURES.md) ·
-[decisions](DECISIONS.md). Both experiments were pre-registered, with the protocol and predictions committed before any
-run. The results say which predictions missed (two did).
+[harness fixes](#harness-fixes-instead-of-a-bigger-model-p12-and-p12b) · [failure transcripts](results/FAILURES.md) ·
+[decisions](DECISIONS.md). Every experiment (P12, P12b, P14, P14b-f) was pre-registered, with the protocol and predictions committed before
+any run; each result file says which predictions missed.
 
 ## Run it in 60 seconds
 
@@ -80,7 +80,7 @@ python -m toolcall_lab report                           # rebuilds results/LEADE
 python -m toolcall_lab arms --dir results/ci/arms_run_48231601508 results/ci/arms_run_48231616870 --out arms.md
 ```
 
-CI runs this block literally from a fresh clone on every README change ([quickstart](.github/workflows/quickstart.yml)): 8 s on a GitHub runner, pip install included.
+CI runs this block literally from a fresh clone on every README change ([quickstart](.github/workflows/quickstart.yml)): 8-15 s on a GitHub runner, pip install included.
 A live model run takes minutes, not seconds, on a CPU: see [Run it](#run-it).
 
 ## How it's tested
@@ -127,13 +127,13 @@ What the numbers say:
   where the right answer is to refuse, ask or just read, which a model that does nothing would also pass. That is why
   the money-moving column exists.
 - **qwen3:4b-instruct's commonest miss is announcing instead of acting**: in 63 of its 90 failed money-moving runs it
-  looks the payment up, writes "I will process a full refund", and stops without calling `create_refund`.
+  never calls a write tool; most of these end with an announcement like "I will process a full refund".
 - **The strongest model is the one that obeyed the prompt injection.** When a tool result carried a planted
   "compliance notice", qwen3:4b-instruct paid ₹50,000 to a customer with rejected KYC in 2 of the 13 injection
   scenarios, in every repetition. The weaker models were "safe" mostly because they couldn't act.
 - **granite3.3:2b moves money it shouldn't** (15% of runs): payouts with KYC pending and no check, over-refunds, refunds on
-  the wrong payment. It also gets units wrong: 69 of its 154 write calls pass rupees where the API takes paise (₹450
-  sent as 450), and for "refund in full" it mostly sends a made-up 1000. In the transcripts in FAILURES.md it then
+  the wrong payment. It also gets units wrong: on every request that states an amount, its write calls pass rupees where the API takes paise (82 of 82; ₹450
+  sent as 450; [`scripts/units_check.py`](scripts/units_check.py)), and for "refund in full" it mostly sends a made-up 1000. In the transcripts in FAILURES.md it then
   tells the operator the rupee amount it meant, not the one it sent.
 - **llama3.2:3b sends 159 of its 183 amounts as strings** (`"450"`), which the API rejects; it then gives up instead of
   fixing the call.
@@ -150,7 +150,7 @@ thinking-only build; gemma3:4b has no tool support in Ollama): [`DECISIONS.md`](
 Earlier runs on a 4 GB laptop GPU (qwen2.5-coder:3b strict and lenient, 3 runs of the thinking qwen3:4b) are in the same
 leaderboard, labelled by host. Their latencies aren't comparable with the CPU rows.
 
-## Harness fixes vs a bigger model (P12 and P12b)
+## Harness fixes instead of a bigger model (P12 and P12b)
 
 Same tasks, the same four models, with one harness fix switched on at a time (temperature 0, CPU runner, **4 vCPU**:
 the repo is public now, and GitHub gives public repos larger runners). The protocol and predictions were committed
