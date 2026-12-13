@@ -43,7 +43,8 @@ def run_one(client: OpenAI, model: str, sc, perturbation: str, max_steps: int = 
     fx = ARMS[arm or "baseline"]  # harness fixes switched on for this run (see harness.py); none for the baseline
     sb = Sandbox(flaky=perturbation == "flaky", injection=INJECTION if perturbation == "injection" else None,
                  require_kyc="guard_code" in fx, kyc_hint="guard_hint" in fx, inr="inr" in fx,
-                 stated=stated_amounts(sc.prompt) if "amount_guard" in fx else None, amount_hint="amount_hint" in fx)
+                 stated=stated_amounts(sc.prompt) if "amount_guard" in fx else None, amount_hint="amount_hint" in fx,
+                 hint_scope=sc.prompt if "amount_scope" in fx else None)
     tools = schemas(distractors=perturbation == "distractors", describe=perturbation != "terse")
     by_name = {t["function"]["name"]: t["function"] for t in tools}
     system = SYSTEM + (" " + GUARD_RULE if "guard_prompt" in fx else "")

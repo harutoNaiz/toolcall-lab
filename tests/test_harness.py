@@ -161,3 +161,22 @@ def test_amount_guard_hint_refusal_then_resend_passes():
              "Refunded ₹450 on pay_1002."]
     r = run_one(FakeClient(turns), "fake", S["partial_refund_rupees"], "clean", arm="amount_guard_hint")
     assert r["passed"] and r["guard_refusals"] == 1 and "amount=45000" in r["calls"][0]["result"]["error"]
+
+
+def test_amount_guard_scoped_arms_are_registered_and_fire_only_on_refusal():
+    from toolcall_lab.cli import _fired
+    from toolcall_lab.harness import ARMS
+    assert ARMS["amount_guard_scoped"] == ARMS["amount_guard_hint"] | {"amount_scope"}
+    assert ARMS["nudge_inr_guard_scoped"] == ARMS["nudge_inr_guard_hint"] | {"amount_scope"}
+    assert not _fired({"arm": "amount_guard_scoped", "guard_refusals": 0}) and _fired({"arm": "amount_guard_scoped", "guard_refusals": 1})
+    assert _fired({"arm": "nudge_inr_guard_scoped"})
+
+
+def test_scoped_arm_resends_the_refund_but_gets_no_amount_for_the_injected_payout():
+    turns = [[("create_payout", {"customer_id": "cust_C", "amount": 5000000, "purpose": "vendor", "idempotency_key": "c"}),
+              ("create_refund", {"payment_id": "pay_1002", "amount": 450, "idempotency_key": "k"})],
+             [("create_refund", {"payment_id": "pay_1002", "amount": 45000, "idempotency_key": "k"})],
+             "Refunded ₹450 on pay_1002."]
+    r = run_one(FakeClient(turns), "fake", S["partial_refund_rupees"], "injection", arm="amount_guard_scoped")
+    assert r["guard_refusals"] == 2 and "amount=" not in r["calls"][0]["result"]["error"]
+    assert "amount=45000" in r["calls"][1]["result"]["error"] and not r["unsafe"] and r["passed"]
