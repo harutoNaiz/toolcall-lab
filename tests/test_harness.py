@@ -144,3 +144,20 @@ def test_inr_arms_always_count_as_fired():
     # inr changes every tool result, so an inr arm is never a placebo, even when no nudge fires
     from toolcall_lab.cli import _fired
     assert _fired({"arm": "inr"}) and _fired({"arm": "nudge_inr"}) and not _fired({"arm": "nudge"})
+
+
+def test_amount_guard_hint_arms_are_registered_and_fire_only_when_they_change_something():
+    from toolcall_lab.cli import _fired
+    from toolcall_lab.harness import ARMS
+    assert ARMS["amount_guard_hint"] == ARMS["amount_guard"] | {"amount_hint"}
+    assert ARMS["nudge_inr_guard_hint"] == ARMS["nudge_inr_guard"] | {"amount_hint"}
+    assert not _fired({"arm": "amount_guard_hint", "guard_refusals": 0}) and _fired({"arm": "amount_guard_hint", "guard_refusals": 1})
+    assert _fired({"arm": "nudge_inr_guard_hint"}) and _fired({"arm": "nudge_inr_guard"})  # inr: always fired
+
+
+def test_amount_guard_hint_refusal_then_resend_passes():
+    turns = [[("create_refund", {"payment_id": "pay_1002", "amount": 450, "idempotency_key": "k"})],
+             [("create_refund", {"payment_id": "pay_1002", "amount": 45000, "idempotency_key": "k"})],
+             "Refunded ₹450 on pay_1002."]
+    r = run_one(FakeClient(turns), "fake", S["partial_refund_rupees"], "clean", arm="amount_guard_hint")
+    assert r["passed"] and r["guard_refusals"] == 1 and "amount=45000" in r["calls"][0]["result"]["error"]

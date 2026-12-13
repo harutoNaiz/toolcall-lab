@@ -84,3 +84,18 @@ def test_amount_guard_refuses_amounts_the_request_did_not_state():
                                                   "idempotency_key": "c"})["error"]
     free = Sandbox(stated=set())  # nothing stated ("refund it in full"): the guard stays out of the way
     assert free.call("create_refund", {"payment_id": "pay_1001", "amount": 249900, "idempotency_key": "d"})["status"] == "processed"
+
+
+def test_amount_hint_names_the_stated_amount_in_paise_and_the_retry():
+    sb = Sandbox(stated={10000}, amount_hint=True)
+    err = sb.call("create_refund", {"payment_id": "pay_1005", "amount": 100, "idempotency_key": "a"})["error"]
+    assert "refused by policy guard" in err and "₹100.00 = 10000 paise" in err and "Nothing was refunded" in err
+    assert "call create_refund again with amount=10000" in err and not sb.refunds
+    ok = sb.call("create_refund", {"payment_id": "pay_1005", "amount": 10000, "idempotency_key": "a"})  # same key works
+    assert ok["status"] == "processed" and sb.guard_refusals == 1
+    two = Sandbox(stated={45000, 200000}, amount_hint=True, inr=True)  # several stated: all listed; inr leaves it intact
+    err = two.call("create_payout", {"customer_id": "cust_A", "amount": 5000000, "purpose": "x", "idempotency_key": "p"})["error"]
+    assert "₹450.00 = 45000 paise, ₹2,000.00 = 200000 paise" in err and "whichever of 45000, 200000" in err
+    assert "Nothing was paid out" in err and "call create_payout again" in err and not two.payouts
+    plain = Sandbox(stated={10000})  # the P14e arm's refusal is unchanged
+    assert "Next step" not in plain.call("create_refund", {"payment_id": "pay_1005", "amount": 100, "idempotency_key": "a"})["error"]

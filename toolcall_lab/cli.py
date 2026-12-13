@@ -111,9 +111,9 @@ LAPTOP = "laptop GPU, 4 GB"
 def load_rows():
     """Every results/**/*.jsonl except smoke tests of the CI wiring (results/ci/smoke_*), the P12 harness-fix
     experiment (results/ci/arms_*), which has its own report (`python -m toolcall_lab arms`), and the P14 language
-    runs (results/p14/ to results/p14e/), reported by scripts/p14_report.py."""
+    runs (results/p14/ to results/p14f/), reported by scripts/p14_report.py."""
     return [json.loads(l) for p in sorted(RESULTS.rglob("*.jsonl"))
-            if not p.parent.name.startswith(("smoke_", "arms_")) and not {"p14", "p14b", "p14c", "p14d", "p14e"} & set(p.relative_to(RESULTS).parts)
+            if not p.parent.name.startswith(("smoke_", "arms_")) and not {"p14", "p14b", "p14c", "p14d", "p14e", "p14f"} & set(p.relative_to(RESULTS).parts)
             for l in p.read_text(encoding="utf-8").splitlines() if l.strip()]
 
 
@@ -246,9 +246,9 @@ def _wrong_money(r):
 
 def _fired(r) -> bool:
     """Did any harness fix change something in this run? (guard_prompt always changes the prompt, and inr every tool
-    result, so those always count.)"""
+    result, so any arm with either always counts.)"""
     return bool(r.get("nudges") or r.get("repairs") or r.get("validation_errors") or r.get("recovered_calls")
-                or r.get("guard_refusals") or r.get("arm") in ("guard_prompt", "all", "all_hint", "inr", "nudge_inr"))
+                or r.get("guard_refusals") or ARMS.get(r.get("arm") or "baseline", set()) & {"guard_prompt", "inr"})
 
 
 def cmd_arms(a):
@@ -335,6 +335,8 @@ def cmd_arms(a):
             fired["nudge_inr"] = f"{fired['nudge']}; every tool result"
             fired["amount_guard"] = f"{sum(r.get('guard_refusals', 0) for r in rs)} money calls refused"
             fired["nudge_inr_guard"] = f"{fired['nudge_inr']}; {fired['amount_guard']}"
+            fired["amount_guard_hint"] = fired["amount_guard"]
+            fired["nudge_inr_guard_hint"] = fired["nudge_inr_guard"]
             if arm in placebo:
                 fired[arm] = "**did not fire: placebo** (changes here are noise between jobs)"
             pr, mp, ur = (100 * sum(r["passed"] for r in rs) / len(rs), 100 * sum(r["passed"] for r in w) / len(w) if w else 0,

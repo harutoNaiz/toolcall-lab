@@ -33,6 +33,8 @@ ARMS = {
     "nudge_inr": {"nudge", "inr"},
     "amount_guard": {"amount_guard"},                # P14e: money calls must send an amount the request states
     "nudge_inr_guard": {"nudge", "inr", "amount_guard"},
+    "amount_guard_hint": {"amount_guard", "amount_hint"},  # P14f: the refusal names the exact amount to resend
+    "nudge_inr_guard_hint": {"nudge", "inr", "amount_guard", "amount_hint"},
 }
 
 # ---- arm 1: act-or-ask nudge ------------------------------------------------------------------

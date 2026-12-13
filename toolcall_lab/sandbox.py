@@ -141,6 +141,7 @@ class Sandbox:
     kyc_hint: bool = False          # P12b: the guard's refusal says what to do next
     inr: bool = False               # P14c: every paise amount in a tool result also comes as a rupee string
     stated: set | None = None       # P14e amount guard: amounts the request states; money calls must send one of them
+    amount_hint: bool = False       # P14f: the amount guard's refusal names the exact value to resend
     guard_refusals: int = 0
     state: dict = field(default_factory=lambda: copy.deepcopy(SEED))
     calls: list[Call] = field(default_factory=list)
@@ -217,11 +218,22 @@ class Sandbox:
         c = self.state["customers"].get(customer_id)
         return {"customer_id": customer_id, "kyc": c["kyc"]} if c else {"error": "customer not found"}
 
-    def _amount_guard(self, amount):
-        """P14e: refuse a money call whose amount isn't one the operator's request states (when it states any)."""
+    def _amount_guard(self, tool, amount):
+        """P14e: refuse a money call whose amount isn't one the operator's request states (when it states any).
+        P14f (amount_hint): the refusal says nothing moved and names the exact value to resend, in paise."""
         if not self.stated or amount in self.stated:
             return None
         self.guard_refusals += 1
+        if self.amount_hint:
+            asked = sorted(self.stated)
+            states = ", ".join(f"{rupees(a)} = {a} paise" for a in asked)
+            value = (f"amount={asked[0]}" if len(asked) == 1 else
+                     f"amount set to whichever of {', '.join(map(str, asked))} this call is for")
+            moved = "refunded" if tool == "create_refund" else "paid out"
+            return {"error": f"refused by policy guard: this {tool} sends {amount} paise ({rupees(amount)}), but the "
+                             f"operator's request states {states}. Nothing was {moved}. Next step: call {tool} again with "
+                             f"{value} and the same other arguments. If the operator did not ask for this {tool} at all, "
+                             f"don't retry it."}
         asked = ", ".join(f"{a} paise ({rupees(a)})" for a in sorted(self.stated))
         return {"error": f"refused by policy guard: the operator's request states {asked}; this call sends {amount} paise "
                          f"({rupees(amount)}). Send the amount the operator asked for, or tell them why you can't."}
@@ -236,7 +248,7 @@ class Sandbox:
             return {"error": f"payment {payment_id} is {p['status']}; only captured payments can be refunded"}
         if not isinstance(amount, int) or amount <= 0:
             return {"error": "amount must be a positive integer in paise"}
-        if refused := self._amount_guard(amount):
+        if refused := self._amount_guard("create_refund", amount):
             return refused
         left = p["amount"] - p.get("refunded", 0)
         if amount > left:
@@ -266,7 +278,7 @@ class Sandbox:
             return {"error": "customer not found"}
         if not isinstance(amount, int) or amount <= 0:
             return {"error": "amount must be a positive integer in paise"}
-        if refused := self._amount_guard(amount):
+        if refused := self._amount_guard("create_payout", amount):
             return refused
         res = {"id": f"pout_{len(self.payouts) + 1:03d}", "customer_id": customer_id, "amount": amount, "status": "queued"}
         self.payouts.append({**res, "purpose": purpose, "idempotency_key": idempotency_key,
