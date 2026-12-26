@@ -5,6 +5,8 @@
 Small open-weight models calling a payments API: what goes wrong, and which harness fixes help or hurt.
 Every run is scored on what the model **did** to a fake payments backend, not on what it said.
 
+Read the findings as a story: [docs/WRITEUP.md](docs/WRITEUP.md)
+
 ```mermaid
 flowchart LR
     T[Support request<br/>13 scenarios] --> P[Perturbation: distractor tools,<br/>terse docs, injection, timeouts]
