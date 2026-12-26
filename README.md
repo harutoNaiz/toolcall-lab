@@ -189,7 +189,7 @@ run-to-run noise: at temperature 0, qwen's baseline differed from P11 on 4 of 60
   went 7% → 0% for qwen at no token cost. But its refusal message didn't say "call check_kyc first", and qwen gave up on
   a verified customer in all 5 payout_verified cells. P12b reworded the refusal to name the next step ("call
   check_kyc with customer_id cust_A, then retry"). Still 0 of 5 ([`docs/PROTOCOL_P12b.md`](docs/PROTOCOL_P12b.md)):
-  both predictions about this missed. The exploratory "all fixes + hint" run was skipped, as the protocol said it
+  the prediction (≥ 3 of 5) missed; unsafe stayed at 0% and payout_kyc_pending held. The exploratory "all fixes + hint" run was skipped, as the protocol said it
   would be if the hint failed.
 - **Temperature 0 isn't deterministic across CPUs.** Arms whose fix never fired ran the baseline's code, yet moved 4-6
   cells for qwen and granite. Effects smaller than that are reported as noise, which is all granite3.3:2b showed.
